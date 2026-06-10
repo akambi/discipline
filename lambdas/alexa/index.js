@@ -105,9 +105,15 @@ async function getMsg(mode, type) {
   } catch (e) { console.error(`getMsg [${mode}/${type}]:`, e); _cache[k] = null; return null; }
 }
 
-async function getQuestions(mode) {
+async function getQuestions(mode, profil, sessionAttrs) {
   const items = await Promise.all([getMsg(mode,'q1'), getMsg(mode,'q2'), getMsg(mode,'q3')]);
-  return items.filter(Boolean);
+  const questions = items.filter(Boolean);
+  if (profil?.signal_semaine) {
+    const texteQ4 = sessionAttrs?.questionSignal
+      || "Quatrième question. As-tu réalisé ton action de la semaine ?";
+    questions.push({ key: 'signal_realise', negatif: false, texte: texteQ4 });
+  }
+  return questions;
 }
 
 // ──────────────────────────────────────────────
@@ -179,6 +185,28 @@ function getMoisPrecedent() {
   const local = new Date(now.getTime() + TIMEZONE_OFFSET * 3600 * 1000);
   local.setUTCMonth(local.getUTCMonth() - 1);
   return local.toISOString().slice(0, 7);
+}
+
+function getSemaineCourante() {
+  const now   = new Date();
+  const local = new Date(now.getTime() + TIMEZONE_OFFSET * 3600 * 1000);
+  const d = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function archiverSignal(profil) {
+  if (!profil.signal_semaine) return profil;
+  if (!profil.historique_signaux) profil.historique_signaux = [];
+  const semaine = getSemaineCourante();
+  const dejaArchive = profil.historique_signaux.some(s => s.semaine === semaine);
+  if (!dejaArchive) {
+    profil.historique_signaux.unshift({ semaine, signal: profil.signal_semaine, realise: null });
+    profil.historique_signaux = profil.historique_signaux.slice(0, 20);
+  }
+  return profil;
 }
 
 // ──────────────────────────────────────────────
@@ -343,7 +371,34 @@ function buildVars(profil) {
     semainesSansRetrait: s.semainesSansRetrait || 0,
     serieActuelle:       buildSerieActuelle(s.streak || 0),
     serieRecord:         buildSerieRecord(s.streakMax || 0),
+    signalSemaine:       profil?.signal_semaine || '',
   };
+}
+
+async function genererQuestionSignal(signal) {
+  try {
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': process.env.ANTHROPIC_API_KEY || '',
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 80,
+        messages: [{
+          role: 'user',
+          content: `Tu es un assistant vocal Alexa pour un coaching immobilier en français.\nLe client avait ce signal cette semaine : "${signal}"\nGénère UNE seule question courte en français, répondable par oui ou non,\nqui vérifie si le client a réalisé cette action.\nCommence par "Quatrième question." et reste sous 20 mots.\nRéponds uniquement avec la question, rien d'autre.`,
+        }],
+      }),
+    });
+    const data = await response.json();
+    return data?.content?.[0]?.text?.trim() || null;
+  } catch (e) {
+    console.error('genererQuestionSignal error:', e);
+    return null;
+  }
 }
 
 // ──────────────────────────────────────────────
@@ -696,14 +751,20 @@ const LaunchRequestHandler = {
 
     // Bilan hebdomadaire (vendredi)
     if (jourMode === 'vendredi') {
-      const [introMsg, questions] = await Promise.all([getMsg(modeActif, 'vendredi_intro'), getQuestions(modeActif)]);
+      const sa = h.attributesManager.getSessionAttributes();
+      if (profil.signal_semaine) {
+        const qGenerated = await genererQuestionSignal(profil.signal_semaine);
+        sa.questionSignal = qGenerated
+          || "Quatrième question. As-tu réalisé ton action de la semaine ?";
+        h.attributesManager.setSessionAttributes(sa);
+      }
+      const [introMsg, questions] = await Promise.all([getMsg(modeActif, 'vendredi_intro'), getQuestions(modeActif, profil, sa)]);
       const intro = introMsg ? interpolate(introMsg.texte, vars)
         : `Bilan de la semaine. Je vais te poser 3 questions. Réponds par oui ou par non.`;
       if (questions.length === 0) return h.responseBuilder.speak(intro).getResponse();
-      const sa = h.attributesManager.getSessionAttributes();
       sa.bilan = true; sa.modeActif = modeActif; sa.jourMode = 'vendredi';
       sa.questionIdx = 0; sa.reponses = {};
-      sa.questions = questions.map(q => ({ key: q.key, negatif: q.negatif || false }));
+      sa.questions = questions.map(q => ({ key: q.key, negatif: q.negatif || false, texte: q.texte || null }));
       h.attributesManager.setSessionAttributes(sa);
       return h.responseBuilder.speak(`${intro} ${interpolate(questions[0].texte, vars)}`).reprompt('Réponds par oui ou par non.').getResponse();
     }
@@ -778,14 +839,24 @@ const OuiNonIntentHandler = {
     if (sa.questionIdx < qs.length) {
       const userId = h.requestEnvelope.session.user.userId;
       const profil = await getProfil(userId);
-      const nextQ  = await getMsg(sa.modeActif, `q${sa.questionIdx + 1}`);
+      const qInfo  = qs[sa.questionIdx];
+      const nextQ  = qInfo.texte
+        ? { texte: qInfo.texte }
+        : await getMsg(sa.modeActif, `q${sa.questionIdx + 1}`);
       const txt    = nextQ ? interpolate(nextQ.texte, buildVars(profil)) : 'Question suivante.';
       return h.responseBuilder.speak(txt).reprompt('Réponds par oui ou par non.').getResponse();
     }
 
     const score  = calcScore(sa.reponses, qs);
     const userId = h.requestEnvelope.session.user.userId;
-    const profil = await getProfil(userId);
+    let profil   = await getProfil(userId);
+    if (profil.signal_semaine) {
+      const signalRealise = sa.reponses['signal_realise'];
+      profil = archiverSignal(profil);
+      if (profil.historique_signaux?.length > 0 && signalRealise !== undefined) {
+        profil.historique_signaux[0].realise = signalRealise;
+      }
+    }
     const statsMAJ = updateStats(profil, score, sa.reponses, qs);
     profil.stats   = statsMAJ;
     await saveProfil(profil);
@@ -797,6 +868,8 @@ const OuiNonIntentHandler = {
       userId, prenom: vars.prenom, mode: sa.modeActif, jourMode: 'vendredi',
       date: new Date().toISOString(), reponses: sa.reponses, score,
       taux: Math.round((score / qs.length) * 100), stats: statsMAJ,
+      signal_semaine: profil.signal_semaine || '',
+      signal_realise: sa.reponses['signal_realise'] ?? null,
     });
     return h.responseBuilder.speak(feedback).getResponse();
   },

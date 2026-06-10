@@ -50,11 +50,11 @@ const ITEMS = [
   // ════════════════════════════════════════════
   {
     mode: 'alleg', type: 'lundi',
-    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ce trimestre, tu dois {{objectifTrimestre||dépenser moins chaque mois — logement, voiture, abonnements}}. Voici les règles non négociables : aucune nouvelle dépense fixe. Chaque dépense doit être utile, sinon tu la supprimes. Tu ne remplaces jamais ce que tu supprimes. L'argent gaspillé ne revient jamais. Ne casse pas le système. À vendredi.`,
+    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ce trimestre, tu dois {{objectifTrimestre||dépenser moins chaque mois — logement, voiture, abonnements}}. Voici les règles non négociables : aucune nouvelle dépense fixe. Chaque dépense doit être utile, sinon tu la supprimes. Tu ne remplaces jamais ce que tu supprimes. L'argent gaspillé ne revient jamais. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'alleg', type: 'mercredi',
-    texte: `On est mercredi, {{prenom}}. Tu es toujours en mode Allègement. La question n'est pas ce que ça coûte — c'est pourquoi tu le gardes encore. Aucune nouvelle charge. Aucun remplacement. Ne casse pas le système. À vendredi.`,
+    texte: `On est mercredi, {{prenom}}. Tu es toujours en mode Allègement. La question n'est pas ce que ça coûte — c'est pourquoi tu le gardes encore. Aucune nouvelle charge. Aucun remplacement. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'alleg', type: 'vendredi_intro',
@@ -85,11 +85,11 @@ const ITEMS = [
   // ════════════════════════════════════════════
   {
     mode: 'maitrise', type: 'lundi',
-    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ton focus ce trimestre est de {{objectifTrimestre||reprendre le contrôle total de ton argent — chaque euro doit être décidé par toi, pas subi}}. Voici les règles non négociables : tu connais ton solde avant de dépenser. Zéro découvert, sans exception. Toute dépense non prévue attend le lendemain. Ne casse pas le système. À vendredi.`,
+    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ton focus ce trimestre est de {{objectifTrimestre||reprendre le contrôle total de ton argent — chaque euro doit être décidé par toi, pas subi}}. Voici les règles non négociables : tu connais ton solde avant de dépenser. Zéro découvert, sans exception. Toute dépense non prévue attend le lendemain. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'maitrise', type: 'mercredi',
-    texte: `On est mercredi, {{prenom}}. Tu sais combien tu as en banque. Pas de découvert. Une dépense imprévue ? Tu attends demain. C'est tout. Ne casse pas le système. À vendredi.`,
+    texte: `On est mercredi, {{prenom}}. Tu sais combien tu as en banque. Pas de découvert. Une dépense imprévue ? Tu attends demain. C'est tout. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'maitrise', type: 'vendredi_intro',
@@ -120,11 +120,11 @@ const ITEMS = [
   // ════════════════════════════════════════════
   {
     mode: 'credit', type: 'lundi',
-    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ton focus ce trimestre est de {{objectifTrimestre||remettre tes comptes en ordre — c'est ce que la banque regarde en premier}}. Voici les règles non négociables : tu rembourses tes dettes en priorité. Zéro nouveau crédit non prévu. Si un paiement est en danger, tu agis tout de suite. Protège ton historique bancaire. Ne casse pas le système. À vendredi.`,
+    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ton focus ce trimestre est de {{objectifTrimestre||remettre tes comptes en ordre — c'est ce que la banque regarde en premier}}. Voici les règles non négociables : tu rembourses tes dettes en priorité. Zéro nouveau crédit non prévu. Si un paiement est en danger, tu agis tout de suite. Protège ton historique bancaire. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'credit', type: 'mercredi',
-    texte: `On est mercredi, {{prenom}}. Remboursements en priorité. Aucun crédit impulsif. Si quelque chose cloche, tu le signales maintenant, pas après. Ne casse pas le système. À vendredi.`,
+    texte: `On est mercredi, {{prenom}}. Remboursements en priorité. Aucun crédit impulsif. Si quelque chose cloche, tu le signales maintenant, pas après. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'credit', type: 'vendredi_intro',
@@ -155,11 +155,11 @@ const ITEMS = [
   // ════════════════════════════════════════════
   {
     mode: 'epargne', type: 'lundi',
-    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ton focus ce trimestre est d'{{objectifTrimestre||augmenter ton épargne — c'est ce qui te permet d'avancer vers ton projet}}. Voici les règles non négociables : tu épargnes avant de dépenser — jamais l'inverse. Ton épargne ne se touche pas, elle s'accumule. Tout revenu inattendu va directement dans ton épargne. Ne casse pas le système. À vendredi.`,
+    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ton focus ce trimestre est d'{{objectifTrimestre||augmenter ton épargne — c'est ce qui te permet d'avancer vers ton projet}}. Voici les règles non négociables : tu épargnes avant de dépenser — jamais l'inverse. Ton épargne ne se touche pas, elle s'accumule. Tout revenu inattendu va directement dans ton épargne. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'epargne', type: 'mercredi',
-    texte: `On est mercredi, {{prenom}}. L'épargne passe en premier. Tu n'as pas touché à ta réserve. Et si un revenu imprévu arrive cette semaine, tu sais où il va. Ne casse pas le système. À vendredi.`,
+    texte: `On est mercredi, {{prenom}}. L'épargne passe en premier. Tu n'as pas touché à ta réserve. Et si un revenu imprévu arrive cette semaine, tu sais où il va. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'epargne', type: 'vendredi_intro',
@@ -190,11 +190,11 @@ const ITEMS = [
   // ════════════════════════════════════════════
   {
     mode: 'financement', type: 'lundi',
-    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ce trimestre, tu dois {{objectifTrimestre||préparer un dossier bancaire solide — dans quelques mois, une banque va analyser ta situation}}. Voici les règles non négociables : aucune décision financière sans réfléchir à l'impact sur ta capacité d'emprunt. Tes comptes doivent rester propres et à jour. Tu traites ton argent avec sérieux. Ne casse pas le système. À vendredi.`,
+    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ce trimestre, tu dois {{objectifTrimestre||préparer un dossier bancaire solide — dans quelques mois, une banque va analyser ta situation}}. Voici les règles non négociables : aucune décision financière sans réfléchir à l'impact sur ta capacité d'emprunt. Tes comptes doivent rester propres et à jour. Tu traites ton argent avec sérieux. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'financement', type: 'mercredi',
-    texte: `On est mercredi, {{prenom}}. Chaque mouvement financier cette semaine a un impact sur ton dossier. Reste propre. Reste cohérent. Ne casse pas le système. À vendredi.`,
+    texte: `On est mercredi, {{prenom}}. Chaque mouvement financier cette semaine a un impact sur ton dossier. Reste propre. Reste cohérent. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'financement', type: 'vendredi_intro',
@@ -225,11 +225,11 @@ const ITEMS = [
   // ════════════════════════════════════════════
   {
     mode: 'acquisition', type: 'lundi',
-    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ce trimestre, tu dois {{objectifTrimestre||trouver le bon bien et faire une offre uniquement si toutes les conditions sont réunies}}. Voici les règles non négociables : aucune offre au dessus de ta capacité d'emprunt. Aucune précipitation, même si un bien te plaît beaucoup. Tu décides avec ta tête, pas avec l'émotion. Ne casse pas le système. À vendredi.`,
+    texte: `Bonjour {{prenom}}. Ton objectif est simple : acheter {{typeBien}}. Pour y arriver, ce trimestre, tu dois {{objectifTrimestre||trouver le bon bien et faire une offre uniquement si toutes les conditions sont réunies}}. Voici les règles non négociables : aucune offre au dessus de ta capacité d'emprunt. Aucune précipitation, même si un bien te plaît beaucoup. Tu décides avec ta tête, pas avec l'émotion. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'acquisition', type: 'mercredi',
-    texte: `On est mercredi, {{prenom}}. Biens rentables. Critères respectés. Décision rationnelle. Si tu dois te convaincre que le bien rentre dans les cases — il n'y rentre pas. Ne casse pas le système. À vendredi.`,
+    texte: `On est mercredi, {{prenom}}. Biens rentables. Critères respectés. Décision rationnelle. Si tu dois te convaincre que le bien rentre dans les cases — il n'y rentre pas. {{signalSemaine||}} Ne casse pas le système. À vendredi.`,
   },
   {
     mode: 'acquisition', type: 'vendredi_intro',

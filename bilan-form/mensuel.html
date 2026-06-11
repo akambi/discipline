@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bilan mensuel — Réussir à l'Étranger</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div class="container">
+
+    <header class="header">
+      <img src="assets/logo.png" alt="Réussir à l'Étranger" class="logo" onerror="this.style.display='none'">
+      <h1 id="titre-mois">Bilan mensuel</h1>
+      <p class="subtitle" id="subtitle">Chargement…</p>
+    </header>
+
+    <form id="form">
+      <!-- Champs cachés -->
+      <input type="hidden" id="userId"    name="userId">
+      <input type="hidden" id="mois-field" name="mois">
+
+      <div class="card" id="champs-container">
+        <!-- Champs dynamiques injectés par JS -->
+      </div>
+
+      <button type="submit" class="btn-submit" id="btn-submit">Envoyer</button>
+      <p class="status-msg" id="status-msg"></p>
+    </form>
+
+    <footer class="footer">Réussir à l'Étranger &copy; 2026</footer>
+
+  </div>
+
+  <script>
+    const API_ENDPOINT = 'https://API_ID.execute-api.us-east-1.amazonaws.com/prod/bilan';
+
+    const LABELS = {
+      epargne:          'Solde épargne actuel ($)',
+      epicerie_resto:   'Dépenses épicerie + restaurants ($)',
+      abonnements:      'Total abonnements ($)',
+      vetements_divert: 'Vêtements + divertissement ($)',
+      solde_credit:     'Solde total cartes et marges ($)',
+      score_credit:     'Score de crédit',
+    };
+
+    const MOIS_FR = [
+      'Janvier','Février','Mars','Avril','Mai','Juin',
+      'Juillet','Août','Septembre','Octobre','Novembre','Décembre',
+    ];
+
+    const params    = new URLSearchParams(window.location.search);
+    const userId    = params.get('userId')    || '';
+    const prenom    = params.get('prenom')    || '';
+    const mois      = params.get('mois')      || '';         // "2026-05"
+    const manquants = (params.get('manquants') || '').split(',').map(s => s.trim()).filter(Boolean);
+
+    // Champs cachés
+    document.getElementById('userId').value     = userId;
+    document.getElementById('mois-field').value = mois;
+
+    // Titre du mois en français
+    if (mois) {
+      const [year, month] = mois.split('-');
+      const moisLabel = MOIS_FR[parseInt(month, 10) - 1] || mois;
+      document.getElementById('titre-mois').textContent = 'Bilan mensuel — ' + moisLabel + ' ' + year;
+    }
+
+    // Subtitle
+    document.getElementById('subtitle').textContent = prenom
+      ? 'Bonjour ' + prenom + ', complète les chiffres manquants.'
+      : 'Complète les chiffres manquants.';
+
+    // Construire les champs dynamiques
+    const container = document.getElementById('champs-container');
+
+    if (manquants.length === 0) {
+      container.innerHTML = '<p style="color:var(--muted);text-align:center;padding:8px 0;">Aucun champ manquant — tout est déjà renseigné.</p>';
+    } else {
+      manquants.forEach((key, idx) => {
+        const label = LABELS[key];
+        if (!label) return;
+
+        const isScore = key === 'score_credit';
+
+        const block = document.createElement('div');
+        block.className = 'question-block';
+        if (idx > 0) {
+          const div = document.createElement('div');
+          div.className = 'divider';
+          container.appendChild(div);
+        }
+
+        block.innerHTML = `
+          <label class="input-label" for="field-${key}">${label}</label>
+          <input
+            class="input-field"
+            type="number"
+            id="field-${key}"
+            name="${key}"
+            min="0"
+            ${isScore ? 'max="900"' : ''}
+            placeholder="${isScore ? 'ex: 720' : 'ex: 1500'}"
+            inputmode="numeric"
+            required
+          >
+          ${isScore ? '<p class="input-unit">Points (300–900)</p>' : '<p class="input-unit">En dollars canadiens</p>'}
+        `;
+        container.appendChild(block);
+      });
+    }
+
+    // Soumission
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const btn    = document.getElementById('btn-submit');
+      const status = document.getElementById('status-msg');
+
+      if (manquants.length === 0) {
+        window.location.href = 'confirmation.html?prenom=' + encodeURIComponent(prenom);
+        return;
+      }
+
+      // Récupérer les valeurs
+      const donnees = {};
+      for (const key of manquants) {
+        const input = document.getElementById('field-' + key);
+        if (!input) continue;
+        const val = parseFloat(input.value);
+        if (isNaN(val) || val < 0) {
+          status.textContent = 'Merci de renseigner tous les champs.';
+          status.className   = 'status-msg error';
+          input.focus();
+          return;
+        }
+        donnees[key] = val;
+      }
+
+      btn.disabled       = true;
+      btn.textContent    = 'Envoi en cours…';
+      status.textContent = '';
+      status.className   = 'status-msg';
+
+      const payload = {
+        type:    'mensuel',
+        userId:  userId,
+        mois:    mois,
+        donnees: donnees,
+      };
+
+      try {
+        const res = await fetch(API_ENDPOINT, {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify(payload),
+        });
+
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+
+        window.location.href = 'confirmation.html?prenom=' + encodeURIComponent(prenom);
+      } catch (err) {
+        console.error(err);
+        status.textContent = 'Erreur lors de l\'envoi. Réessaie dans quelques instants.';
+        status.className   = 'status-msg error';
+        btn.disabled       = false;
+        btn.textContent    = 'Envoyer';
+      }
+    });
+  </script>
+</body>
+</html>

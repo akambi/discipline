@@ -1,0 +1,10 @@
+{
+  "name": "bilan-form-handler",
+  "version": "1.0.0",
+  "description": "Lambda handler for bilan hebdo and mensuel forms",
+  "main": "bilan-form-handler.js",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.0.0",
+    "@aws-sdk/lib-dynamodb": "^3.0.0"
+  }
+}

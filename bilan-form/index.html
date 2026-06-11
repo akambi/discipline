@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bilan — Réussir à l'Étranger</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .router-container {
+      text-align: center;
+      padding: 60px 20px;
+    }
+    .router-container h1 {
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .router-container p {
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="router-container">
+      <h1>Bilan — Réussir à l'Étranger</h1>
+      <p>Redirection en cours…</p>
+    </div>
+  </div>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const type   = params.get('type');
+
+    if (type === 'mensuel') {
+      window.location.replace('mensuel.html' + window.location.search);
+    } else if (type === 'hebdo' || !type) {
+      // Default: redirect to hebdo (most common case from SMS)
+      const search = window.location.search;
+      window.location.replace('hebdo.html' + (search || ''));
+    } else {
+      document.querySelector('.router-container p').textContent =
+        'Lien invalide. Contacte ton coach.';
+    }
+  </script>
+</body>
+</html>

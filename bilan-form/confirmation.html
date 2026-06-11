@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bilan envoyé — Réussir à l'Étranger</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    body {
+      justify-content: center;
+      min-height: 100vh;
+    }
+    .confirmation-card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 40px 28px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08), 0 4px 16px rgba(27,58,92,0.06);
+      text-align: center;
+      width: 100%;
+      max-width: 480px;
+    }
+  </style>
+</head>
+<body>
+  <div class="confirmation-card">
+
+    <div class="confirmation-icon">
+      <svg viewBox="0 0 24 24">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    </div>
+
+    <h1 class="confirmation-title">Reçu !</h1>
+    <p class="confirmation-text" id="merci-msg">Merci. Ton bilan a bien été enregistré.</p>
+    <p class="confirmation-note">Tu peux fermer cette page.</p>
+
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const prenom = params.get('prenom') || '';
+    if (prenom) {
+      document.getElementById('merci-msg').textContent =
+        'Merci ' + prenom + '. Ton bilan a bien été enregistré.';
+    }
+  </script>
+</body>
+</html>

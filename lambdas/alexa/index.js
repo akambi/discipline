@@ -821,10 +821,10 @@ const ObjectifIntentHandler = {
 // ──────────────────────────────────────────────
 const OuiNonIntentHandler = {
   canHandle(h) {
+    if (Alexa.getRequestType(h.requestEnvelope) !== 'IntentRequest') return false;
     const sa     = h.attributesManager.getSessionAttributes();
     const intent = Alexa.getIntentName(h.requestEnvelope);
-    return Alexa.getRequestType(h.requestEnvelope) === 'IntentRequest'
-      && (intent === 'AMAZON.YesIntent' || intent === 'AMAZON.NoIntent')
+    return (intent === 'AMAZON.YesIntent' || intent === 'AMAZON.NoIntent')
       && sa.bilan && !sa.checkSignalRouge;
   },
   async handle(h) {

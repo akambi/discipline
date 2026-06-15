@@ -86,21 +86,25 @@ async function traiterReponseBilan(h, reponse) {
   const current = bilan.signaux[bilan.currentIndex];
   const userId  = bilan.userId;
 
-  if (reponse) {
-    await ddb.send(new UpdateCommand({
-      TableName: TABLE_TASKS,
-      Key: { userId, taskId: current.taskId },
-      UpdateExpression: 'SET #s = :done, completedAt = :now',
-      ExpressionAttributeNames: { '#s': 'status' },
-      ExpressionAttributeValues: { ':done': 'done', ':now': new Date().toISOString() },
-    }));
-  } else {
-    await ddb.send(new UpdateCommand({
-      TableName: TABLE_TASKS,
-      Key: { userId, taskId: current.taskId },
-      UpdateExpression: 'SET reconduire = :true, reconduitLe = :now',
-      ExpressionAttributeValues: { ':true': true, ':now': new Date().toISOString() },
-    }));
+  try {
+    if (reponse) {
+      await ddb.send(new UpdateCommand({
+        TableName: TABLE_TASKS,
+        Key: { userId, taskId: current.taskId },
+        UpdateExpression: 'SET #s = :done, completedAt = :now',
+        ExpressionAttributeNames: { '#s': 'status' },
+        ExpressionAttributeValues: { ':done': 'done', ':now': new Date().toISOString() },
+      }));
+    } else {
+      await ddb.send(new UpdateCommand({
+        TableName: TABLE_TASKS,
+        Key: { userId, taskId: current.taskId },
+        UpdateExpression: 'SET reconduire = :true, reconduitLe = :now',
+        ExpressionAttributeValues: { ':true': true, ':now': new Date().toISOString() },
+      }));
+    }
+  } catch (e) {
+    console.error('traiterReponseBilan UpdateCommand error:', e);
   }
 
   bilan.reponses.push({ taskId: current.taskId, fait: reponse });

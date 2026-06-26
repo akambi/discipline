@@ -73,7 +73,7 @@ Le rôle d'exécution de `bilan-form-handler` doit avoir :
 ## Test rapide
 
 ```bash
-curl -X POST https://API_ID.execute-api.us-east-1.amazonaws.com/prod/bilan \
+curl -X POST https://akfcny28g4.execute-api.us-east-1.amazonaws.com/prod/bilan \
   -H "Content-Type: application/json" \
   -d '{
     "type": "hebdo",

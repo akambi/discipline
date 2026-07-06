@@ -1,0 +1,17 @@
+{
+  "name": "sms-sender",
+  "version": "1.0.0",
+  "description": "Lambda SMS sender — bilan hebdo/mensuel coaching immo",
+  "main": "sms-sender-handler.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "syntax": "node -c sms-sender-handler.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.398.0",
+    "@aws-sdk/client-sns": "^3.398.0",
+    "@aws-sdk/lib-dynamodb": "^3.398.0"
+  }
+}

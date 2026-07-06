@@ -19,7 +19,7 @@ const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib
 const { LireSignauxIntentHandler }                                                              = require('./intents/LireSignauxIntent');
 const { AnnoncerSignalRougeIntentHandler }                                                      = require('./intents/AnnoncerSignalRougeIntent');
 const { CheckSignalRougeIntentHandler, CheckSignalRougeOuiHandler, CheckSignalRougeNonHandler } = require('./intents/CheckSignalRougeIntent');
-const { BilanSoirIntentHandler, BilanSoirOuiHandler, BilanSoirNonHandler }                    = require('./intents/BilanSoirIntent');
+const { BilanSoirIntentHandler, BilanSoirOuiHandler, BilanSoirNonHandler, BilanSoirRepriseHandler, demarrerBilanSoir } = require('./intents/BilanSoirIntent');
 const { getLocalDate, getHeureLocale }                                                          = require('./utils');
 
 // ──────────────────────────────────────────────
@@ -80,7 +80,8 @@ const QUESTIONS_MENSUELLES = [
 // ──────────────────────────────────────────────
 //  DynamoDB
 // ──────────────────────────────────────────────
-const ddb    = DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'us-east-1' }));
+const REGION = process.env.DYNAMODB_REGION || 'us-east-1';
+const ddb    = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 const _cache = {};
 
 async function getProfil(userId) {
@@ -114,6 +115,21 @@ async function getQuestions(mode, profil, sessionAttrs) {
     questions.push({ key: 'signal_realise', negatif: false, texte: texteQ4 });
   }
   return questions;
+}
+
+// ──────────────────────────────────────────────
+//  CALCUL JOUR
+// ──────────────────────────────────────────────
+// Retourne true si le profil a rejoint dans les 10 derniers jours du moisConcerne (format 'YYYY-MM')
+// → utilisé pour sauter le bilan mensuel et la prep du premier mois incomplet
+function inscritTropRecentPourBilan(profil, moisConcerne) {
+  const dateInsc = profil?.dateInscription;
+  if (!dateInsc) return false;
+  if (!dateInsc.startsWith(moisConcerne)) return false; // inscription pas dans ce mois
+  const d = new Date(dateInsc + 'T00:00:00Z');
+  const finMois = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0));
+  const joursRestants = Math.floor((finMois - d) / (1000 * 60 * 60 * 24));
+  return joursRestants < 10;
 }
 
 // ──────────────────────────────────────────────
@@ -169,7 +185,8 @@ function getJourMode() {
   // Normaliser au début de journée pour éviter les erreurs d'heure
   const localSod      = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
   const diffJours     = Math.floor((bilanSuivant - localSod) / (1000 * 60 * 60 * 24));
-  if (diffJours >= 3 && diffJours <= 10) return 'prep_mensuel';
+  // Fenêtre réduite à 2 rappels max (mer=5j et ven=3j avant un bilan lundi)
+  if (diffJours >= 3 && diffJours <= 5) return 'prep_mensuel';
 
   return joursActifs[jour];
 }
@@ -341,7 +358,7 @@ function buildSerieRecord(streakMax) {
 function buildVars(profil) {
   const s  = profil?.stats || {};
   const nb = s.bilansMois || 0;
-  const qs = 3;
+  const qs = profil?.signal_semaine ? 4 : 3;
 
   // Calcul dynamique du delai avant le prochain bilan mensuel
   const now   = new Date();
@@ -363,6 +380,7 @@ function buildVars(profil) {
     streak:              s.streak              || 0,
     streakMax:           s.streakMax           || 0,
     scoreMensuel:        s.scoreMensuel        || 0,
+    nbQuestions:         qs,
     maxMensuel:          nb * qs               || 0,
     semValideesMois:     s.semValideesMois     || 0,
     bilansMois:          nb,
@@ -569,47 +587,8 @@ async function handleCheckMatin(h) {
 
 // ── Handler Bilan du Soir (18h00) ────────────────────────────────────────────
 async function handleBilanSoir(h) {
-  const userId = 'akambi'; // temporaire
-  const today  = getLocalDate(-4);
-
   try {
-    const result = await ddb.send(new GetCommand({
-      TableName: TABLE_SIGNAUX,
-      Key: { userId, date: today },
-    }));
-
-    if (!result.Item?.signaux?.length) {
-      return h.responseBuilder
-        .speak("Pas de signaux pour aujourd'hui. Capture d'abord des tâches avec ton raccourci Signal.")
-        .getResponse();
-    }
-
-    const signaux = result.Item.signaux.filter(s => s.taskId);
-
-    if (signaux.length === 0) {
-      return h.responseBuilder
-        .speak("Aucune tâche à valider pour aujourd'hui.")
-        .getResponse();
-    }
-
-    const sa = h.attributesManager.getSessionAttributes();
-    sa.bilanSoir = {
-      signaux,
-      currentIndex: 0,
-      reponses: [],
-      userId,
-    };
-    h.attributesManager.setSessionAttributes(sa);
-
-    const premier  = signaux[0];
-    const question = premier.question
-      || `As-tu complété cette tâche : ${premier.content} ?`;
-
-    return h.responseBuilder
-      .speak(`Bilan de la journée. ${question}`)
-      .reprompt('Réponds par oui ou par non.')
-      .getResponse();
-
+    return await demarrerBilanSoir(h, 'akambi');
   } catch (e) {
     console.error('handleBilanSoir error:', e);
     return h.responseBuilder
@@ -724,8 +703,20 @@ const LaunchRequestHandler = {
       return h.responseBuilder.speak(txt).reprompt('Maison, plex ou condo ?').getResponse();
     }
 
-    const jourMode  = getJourMode();
+    let jourMode    = getJourMode();
     const modeActif = profil.mode_actif || 'alleg';
+
+    // Inscrit dans les 10 derniers jours du mois → pas assez de données ce mois-ci
+    // → on bascule en mode semaine (lundi/mercredi/vendredi) pour ce premier mois
+    if (jourMode === 'mensuel' || jourMode === 'prep_mensuel') {
+      const moisConcerne = jourMode === 'mensuel' ? getMoisPrecedent() : getMoisCourant();
+      if (inscritTropRecentPourBilan(profil, moisConcerne)) {
+        const nowLocal = new Date(Date.now() + TIMEZONE_OFFSET * 3600 * 1000);
+        const joursNoms = { 1: 'lundi', 3: 'mercredi', 5: 'vendredi' };
+        jourMode = joursNoms[nowLocal.getUTCDay()] || 'vendredi';
+      }
+    }
+
     const vars      = buildVars(profil);
 
     // Silence les jours non actifs
@@ -760,7 +751,7 @@ const LaunchRequestHandler = {
       }
       const [introMsg, questions] = await Promise.all([getMsg(modeActif, 'vendredi_intro'), getQuestions(modeActif, profil, sa)]);
       const intro = introMsg ? interpolate(introMsg.texte, vars)
-        : `Bilan de la semaine. Je vais te poser 3 questions. Réponds par oui ou par non.`;
+        : `Bilan de la semaine. Je vais te poser ${questions.length} questions. Réponds par oui ou par non.`;
       if (questions.length === 0) return h.responseBuilder.speak(intro).getResponse();
       sa.bilan = true; sa.modeActif = modeActif; sa.jourMode = 'vendredi';
       sa.questionIdx = 0; sa.reponses = {};
@@ -998,6 +989,7 @@ const FallbackHandler = {
   },
   handle(h) {
     const sa = h.attributesManager.getSessionAttributes();
+    if (sa.bilanSoir)    return h.responseBuilder.speak('Réponds par oui ou par non.').reprompt('Oui ou non ?').getResponse();
     if (sa.bilan)        return h.responseBuilder.speak('Réponds par oui ou par non.').reprompt('Oui ou non ?').getResponse();
     if (sa.bilanMensuel) return h.responseBuilder.speak('Donne-moi un chiffre, ou dis passe.').reprompt('Un chiffre ou passe.').getResponse();
     return h.responseBuilder.speak('Je n\'ai pas compris.').getResponse();
@@ -1049,6 +1041,7 @@ exports.handler = Alexa.SkillBuilders.custom()
     BilanSoirIntentHandler,
     BilanSoirOuiHandler,
     BilanSoirNonHandler,
+    BilanSoirRepriseHandler,
     RecalculerIntentHandler,
     OuiNonIntentHandler,
     NombreIntentHandler,

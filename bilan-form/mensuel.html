@@ -12,28 +12,34 @@
     <header class="header">
       <img src="assets/logo.png" alt="Réussir à l'Étranger" class="logo" onerror="this.style.display='none'">
       <h1 id="titre-mois">Bilan mensuel</h1>
-      <p class="subtitle" id="subtitle">Chargement…</p>
+      <p class="subtitle" id="subtitle"></p>
     </header>
 
-    <form id="form">
-      <!-- Champs cachés -->
-      <input type="hidden" id="userId"    name="userId">
-      <input type="hidden" id="mois-field" name="mois">
+    <div id="loader" style="text-align:center;padding:24px;color:var(--muted);">Chargement…</div>
+    <div id="erreur" class="status-msg error" style="display:none;"></div>
 
-      <div class="card" id="champs-container">
-        <!-- Champs dynamiques injectés par JS -->
-      </div>
+    <div id="form-content" style="display:none;">
+      <form id="form">
+        <!-- Champs cachés -->
+        <input type="hidden" id="userId"     name="userId">
+        <input type="hidden" id="mois-field" name="mois">
+        <input type="hidden" id="token"      name="token">
 
-      <button type="submit" class="btn-submit" id="btn-submit">Envoyer</button>
-      <p class="status-msg" id="status-msg"></p>
-    </form>
+        <div class="card" id="champs-container">
+          <!-- Champs dynamiques injectés par JS -->
+        </div>
+
+        <button type="submit" class="btn-submit" id="btn-submit">Envoyer</button>
+        <p class="status-msg" id="status-msg"></p>
+      </form>
+    </div>
 
     <footer class="footer">Réussir à l'Étranger &copy; 2026</footer>
 
   </div>
 
   <script>
-    const API_ENDPOINT = 'https://akfcny28g4.execute-api.us-east-1.amazonaws.com/prod/bilan';
+    const API_BASE = 'https://akfcny28g4.execute-api.us-east-1.amazonaws.com/prod';
 
     const LABELS = {
       epargne:          'Solde épargne actuel ($)',
@@ -49,65 +55,99 @@
       'Juillet','Août','Septembre','Octobre','Novembre','Décembre',
     ];
 
-    const params    = new URLSearchParams(window.location.search);
-    const userId    = params.get('userId')    || '';
-    const prenom    = params.get('prenom')    || '';
-    const mois      = params.get('mois')      || '';         // "2026-05"
-    const manquants = (params.get('manquants') || '').split(',').map(s => s.trim()).filter(Boolean);
+    let userId    = '';
+    let prenom    = '';
+    let mois      = '';
+    let manquants = [];
 
-    // Champs cachés
-    document.getElementById('userId').value     = userId;
-    document.getElementById('mois-field').value = mois;
+    async function chargerFormulaire() {
+      const token = new URLSearchParams(window.location.search).get('t');
 
-    // Titre du mois en français
-    if (mois) {
-      const [year, month] = mois.split('-');
-      const moisLabel = MOIS_FR[parseInt(month, 10) - 1] || mois;
-      document.getElementById('titre-mois').textContent = 'Bilan mensuel — ' + moisLabel + ' ' + year;
-    }
+      if (!token) {
+        afficherErreur('Lien invalide. Contacte ton coach.');
+        return;
+      }
 
-    // Subtitle
-    document.getElementById('subtitle').textContent = prenom
-      ? 'Bonjour ' + prenom + ', complète les chiffres manquants.'
-      : 'Complète les chiffres manquants.';
+      document.getElementById('loader').style.display = 'block';
 
-    // Construire les champs dynamiques
-    const container = document.getElementById('champs-container');
+      try {
+        const res  = await fetch(`${API_BASE}/token?t=${token}`);
+        const data = await res.json();
 
-    if (manquants.length === 0) {
-      container.innerHTML = '<p style="color:var(--muted);text-align:center;padding:8px 0;">Aucun champ manquant — tout est déjà renseigné.</p>';
-    } else {
-      manquants.forEach((key, idx) => {
-        const label = LABELS[key];
-        if (!label) return;
-
-        const isScore = key === 'score_credit';
-
-        const block = document.createElement('div');
-        block.className = 'question-block';
-        if (idx > 0) {
-          const div = document.createElement('div');
-          div.className = 'divider';
-          container.appendChild(div);
+        if (!res.ok || data.error) {
+          afficherErreur(data.error || 'Lien expiré. Contacte ton coach.');
+          return;
         }
 
-        block.innerHTML = `
-          <label class="input-label" for="field-${key}">${label}</label>
-          <input
-            class="input-field"
-            type="number"
-            id="field-${key}"
-            name="${key}"
-            min="0"
-            ${isScore ? 'max="900"' : ''}
-            placeholder="${isScore ? 'ex: 720' : 'ex: 1500'}"
-            inputmode="numeric"
-            required
-          >
-          ${isScore ? '<p class="input-unit">Points (300–900)</p>' : '<p class="input-unit">En dollars canadiens</p>'}
-        `;
-        container.appendChild(block);
-      });
+        userId    = data.userId    || '';
+        prenom    = data.prenom    || '';
+        mois      = data.mois      || '';
+        manquants = data.manquants || [];
+
+        document.getElementById('userId').value     = userId;
+        document.getElementById('mois-field').value = mois;
+        document.getElementById('token').value      = token;
+
+        if (mois) {
+          const [year, month] = mois.split('-');
+          const moisLabel = MOIS_FR[parseInt(month, 10) - 1] || mois;
+          document.getElementById('titre-mois').textContent = 'Bilan mensuel — ' + moisLabel + ' ' + year;
+        }
+
+        document.getElementById('subtitle').textContent = prenom
+          ? 'Bonjour ' + prenom + ', complète les chiffres manquants.'
+          : 'Complète les chiffres manquants.';
+
+        const container = document.getElementById('champs-container');
+
+        if (manquants.length === 0) {
+          container.innerHTML = '<p style="color:var(--muted);text-align:center;padding:8px 0;">Aucun champ manquant — tout est déjà renseigné.</p>';
+        } else {
+          manquants.forEach((key, idx) => {
+            const label = LABELS[key];
+            if (!label) return;
+
+            const isScore = key === 'score_credit';
+
+            if (idx > 0) {
+              const div = document.createElement('div');
+              div.className = 'divider';
+              container.appendChild(div);
+            }
+
+            const block = document.createElement('div');
+            block.className = 'question-block';
+            block.innerHTML = `
+              <label class="input-label" for="field-${key}">${label}</label>
+              <input
+                class="input-field"
+                type="number"
+                id="field-${key}"
+                name="${key}"
+                min="0"
+                ${isScore ? 'max="900"' : ''}
+                placeholder="${isScore ? 'ex: 720' : 'ex: 1500'}"
+                inputmode="numeric"
+                required
+              >
+              ${isScore ? '<p class="input-unit">Points (300–900)</p>' : '<p class="input-unit">En dollars canadiens</p>'}
+            `;
+            container.appendChild(block);
+          });
+        }
+
+        document.getElementById('loader').style.display       = 'none';
+        document.getElementById('form-content').style.display = 'block';
+
+      } catch (e) {
+        afficherErreur('Erreur de connexion. Réessaie dans quelques instants.');
+      }
+    }
+
+    function afficherErreur(message) {
+      document.getElementById('loader').style.display = 'none';
+      document.getElementById('erreur').textContent   = message;
+      document.getElementById('erreur').style.display = 'block';
     }
 
     // Soumission
@@ -122,7 +162,6 @@
         return;
       }
 
-      // Récupérer les valeurs
       const donnees = {};
       for (const key of manquants) {
         const input = document.getElementById('field-' + key);
@@ -150,7 +189,7 @@
       };
 
       try {
-        const res = await fetch(API_ENDPOINT, {
+        const res = await fetch(`${API_BASE}/bilan`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify(payload),
@@ -167,6 +206,8 @@
         btn.textContent    = 'Envoyer';
       }
     });
+
+    chargerFormulaire();
   </script>
 </body>
 </html>

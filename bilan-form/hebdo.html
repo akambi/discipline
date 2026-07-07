@@ -12,105 +12,138 @@
     <header class="header">
       <img src="assets/logo.png" alt="Réussir à l'Étranger" class="logo" onerror="this.style.display='none'">
       <h1>Bilan de la semaine</h1>
-      <p class="subtitle" id="subtitle">Chargement…</p>
+      <p class="subtitle" id="subtitle"></p>
     </header>
 
-    <form id="form">
-      <!-- Champs cachés -->
-      <input type="hidden" id="userId"  name="userId">
-      <input type="hidden" id="semaine" name="semaine">
+    <div id="loader" style="text-align:center;padding:24px;color:var(--muted);">Chargement…</div>
+    <div id="erreur" class="status-msg error" style="display:none;"></div>
 
-      <div class="card">
+    <div id="form-content" style="display:none;">
+      <form id="form">
+        <!-- Champs cachés -->
+        <input type="hidden" id="userId"  name="userId">
+        <input type="hidden" id="semaine" name="semaine">
+        <input type="hidden" id="token"   name="token">
 
-        <!-- Q1 -->
-        <div class="question-block">
-          <p class="question-label">As-tu respecté ton budget cette semaine ?</p>
-          <div class="btn-group">
-            <button type="button" class="btn-choice" data-group="budget" data-value="true">Oui</button>
-            <button type="button" class="btn-choice" data-group="budget" data-value="false">Non</button>
-          </div>
-        </div>
+        <div class="card">
 
-        <div class="divider"></div>
-
-        <!-- Q2 -->
-        <div class="question-block">
-          <p class="question-label">As-tu respecté ton engagement d'épargne ?</p>
-          <div class="btn-group">
-            <button type="button" class="btn-choice" data-group="epargne" data-value="true">Oui</button>
-            <button type="button" class="btn-choice" data-group="epargne" data-value="false">Non</button>
-          </div>
-        </div>
-
-        <div class="divider"></div>
-
-        <!-- Q3 -->
-        <div class="question-block">
-          <p class="question-label">As-tu gardé le contrôle sur ton crédit ?</p>
-          <div class="btn-group">
-            <button type="button" class="btn-choice" data-group="credit" data-value="true">Oui</button>
-            <button type="button" class="btn-choice" data-group="credit" data-value="false">Non</button>
-          </div>
-        </div>
-
-        <!-- Q4 — dynamique, masquée par défaut -->
-        <div id="q4-block" style="display:none">
-          <div class="divider"></div>
+          <!-- Q1 -->
           <div class="question-block">
-            <p class="question-label" id="q4-texte"></p>
-            <em class="signal-context" id="q4-signal" style="display:none"></em>
+            <p class="question-label">As-tu respecté ton budget cette semaine ?</p>
             <div class="btn-group">
-              <button type="button" class="btn-choice" data-group="signal_realise" data-value="true">Oui</button>
-              <button type="button" class="btn-choice" data-group="signal_realise" data-value="false">Non</button>
+              <button type="button" class="btn-choice" data-group="budget" data-value="true">Oui</button>
+              <button type="button" class="btn-choice" data-group="budget" data-value="false">Non</button>
             </div>
           </div>
+
+          <div class="divider"></div>
+
+          <!-- Q2 -->
+          <div class="question-block">
+            <p class="question-label">As-tu respecté ton engagement d'épargne ?</p>
+            <div class="btn-group">
+              <button type="button" class="btn-choice" data-group="epargne" data-value="true">Oui</button>
+              <button type="button" class="btn-choice" data-group="epargne" data-value="false">Non</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- Q3 -->
+          <div class="question-block">
+            <p class="question-label">As-tu gardé le contrôle sur ton crédit ?</p>
+            <div class="btn-group">
+              <button type="button" class="btn-choice" data-group="credit" data-value="true">Oui</button>
+              <button type="button" class="btn-choice" data-group="credit" data-value="false">Non</button>
+            </div>
+          </div>
+
+          <!-- Q4 — dynamique, masquée par défaut -->
+          <div id="q4-block" style="display:none">
+            <div class="divider"></div>
+            <div class="question-block">
+              <p class="question-label" id="q4-texte"></p>
+              <em class="signal-context" id="q4-signal" style="display:none"></em>
+              <div class="btn-group">
+                <button type="button" class="btn-choice" data-group="signal_realise" data-value="true">Oui</button>
+                <button type="button" class="btn-choice" data-group="signal_realise" data-value="false">Non</button>
+              </div>
+            </div>
+          </div>
+
         </div>
 
-      </div>
-
-      <button type="submit" class="btn-submit" id="btn-submit">Envoyer mon bilan</button>
-      <p class="status-msg" id="status-msg"></p>
-    </form>
+        <button type="submit" class="btn-submit" id="btn-submit">Envoyer mon bilan</button>
+        <p class="status-msg" id="status-msg"></p>
+      </form>
+    </div>
 
     <footer class="footer">Réussir à l'Étranger &copy; 2026</footer>
 
   </div>
 
   <script>
-    const API_ENDPOINT = 'https://akfcny28g4.execute-api.us-east-1.amazonaws.com/prod/bilan';
+    const API_BASE = 'https://akfcny28g4.execute-api.us-east-1.amazonaws.com/prod';
 
-    const params  = new URLSearchParams(window.location.search);
-    const userId  = params.get('userId')  || '';
-    const prenom  = params.get('prenom')  || '';
-    const mode    = params.get('mode')    || '';
-    const signal  = params.get('signal')  || '';
-    const semaine = params.get('semaine') || '';
+    let userId  = '';
+    let prenom  = '';
+    let semaine = '';
+    let q4Text  = null;
 
-    // q4 : paramètre URL direct (généré par Lambda Alexa v9 via genererQuestionSignal)
-    const q4Param = params.get('q4') || params.get('questionSignal') || '';
-    const q4Text  = q4Param
-      || (signal ? 'As-tu réalisé ton action de la semaine ?' : null);
+    async function chargerFormulaire() {
+      const token = new URLSearchParams(window.location.search).get('t');
 
-    // Pré-remplir champs cachés
-    document.getElementById('userId').value  = userId;
-    document.getElementById('semaine').value = semaine;
-
-    // Subtitle
-    const subtitleParts = [];
-    if (prenom) subtitleParts.push('Bonjour ' + prenom);
-    if (mode)   subtitleParts.push('Mode ' + mode);
-    document.getElementById('subtitle').textContent =
-      subtitleParts.length ? subtitleParts.join(' — ') : 'Réponds aux questions ci-dessous';
-
-    // Q4 : afficher si signal ou q4 présents
-    if (q4Text) {
-      document.getElementById('q4-texte').textContent = q4Text;
-      if (signal) {
-        const sigEl = document.getElementById('q4-signal');
-        sigEl.textContent = 'Action de la semaine : ' + signal;
-        sigEl.style.display = 'block';
+      if (!token) {
+        afficherErreur('Lien invalide. Contacte ton coach.');
+        return;
       }
-      document.getElementById('q4-block').style.display = 'block';
+
+      document.getElementById('loader').style.display = 'block';
+
+      try {
+        const res  = await fetch(`${API_BASE}/token?t=${token}`);
+        const data = await res.json();
+
+        if (!res.ok || data.error) {
+          afficherErreur(data.error || 'Lien expiré. Contacte ton coach.');
+          return;
+        }
+
+        userId  = data.userId  || '';
+        prenom  = data.prenom  || '';
+        semaine = data.semaine || '';
+
+        document.getElementById('userId').value  = userId;
+        document.getElementById('semaine').value = semaine;
+        document.getElementById('token').value   = token;
+
+        const subtitleParts = [];
+        if (prenom)    subtitleParts.push('Bonjour ' + prenom);
+        if (data.mode) subtitleParts.push('Mode ' + data.mode);
+        document.getElementById('subtitle').textContent =
+          subtitleParts.length ? subtitleParts.join(' — ') : 'Réponds aux questions ci-dessous';
+
+        if (data.signal) {
+          q4Text = data.q4 || 'As-tu réalisé ton action de la semaine ?';
+          document.getElementById('q4-texte').textContent = q4Text;
+          const sigEl = document.getElementById('q4-signal');
+          sigEl.textContent = 'Action de la semaine : ' + data.signal;
+          sigEl.style.display = 'block';
+          document.getElementById('q4-block').style.display = 'block';
+        }
+
+        document.getElementById('loader').style.display       = 'none';
+        document.getElementById('form-content').style.display = 'block';
+
+      } catch (e) {
+        afficherErreur('Erreur de connexion. Réessaie dans quelques instants.');
+      }
+    }
+
+    function afficherErreur(message) {
+      document.getElementById('loader').style.display = 'none';
+      document.getElementById('erreur').textContent   = message;
+      document.getElementById('erreur').style.display = 'block';
     }
 
     // Toggle oui/non
@@ -135,7 +168,6 @@
       const btn    = document.getElementById('btn-submit');
       const status = document.getElementById('status-msg');
 
-      // Vérifier que toutes les questions visibles ont une réponse
       const groups = ['budget', 'epargne', 'credit'];
       if (q4Text) groups.push('signal_realise');
 
@@ -163,7 +195,7 @@
       };
 
       try {
-        const res = await fetch(API_ENDPOINT, {
+        const res = await fetch(`${API_BASE}/bilan`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify(payload),
@@ -171,7 +203,6 @@
 
         if (!res.ok) throw new Error('HTTP ' + res.status);
 
-        const prenomFinal = prenom || (await res.json().then(d => d.prenom).catch(() => ''));
         window.location.href = 'confirmation.html?prenom=' + encodeURIComponent(prenom);
       } catch (err) {
         console.error(err);
@@ -189,6 +220,8 @@
       const weekNo    = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
       return d.getUTCFullYear() + '-W' + String(weekNo).padStart(2, '0');
     }
+
+    chargerFormulaire();
   </script>
 </body>
 </html>

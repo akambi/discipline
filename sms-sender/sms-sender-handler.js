@@ -1,17 +1,25 @@
 'use strict';
 
-const { DynamoDBClient }      = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, ScanCommand } = require('@aws-sdk/lib-dynamodb');
-const { SNSClient, PublishCommand } = require('@aws-sdk/client-sns');
+const crypto = require('crypto');
 
-const TABLE_USERS = process.env.DYNAMO_TABLE || 'coaching-immo-users';
-const REGION      = process.env.AWS_REGION   || 'us-east-1';
+const { DynamoDBClient }      = require('@aws-sdk/client-dynamodb');
+const { DynamoDBDocumentClient, ScanCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
+const { SNSClient, PublishCommand } = require('@aws-sdk/client-sns');
+const { SSMClient, GetParameterCommand } = require('@aws-sdk/client-ssm');
+
+const TABLE_USERS  = process.env.DYNAMO_TABLE        || 'coaching-immo-users';
+const TABLE_TOKENS = process.env.DYNAMO_TOKENS_TABLE || 'coaching-immo-tokens';
+const REGION       = process.env.AWS_REGION          || 'us-east-1';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 const sns = new SNSClient({ region: REGION });
+const ssm = new SSMClient({ region: REGION });
 
 // EDT = UTC-4 (été). À ajuster en UTC-5 (EST) en hiver si nécessaire.
 const TIMEZONE_OFFSET = -4;
+
+// Cache en mémoire — évite un appel SSM à chaque invocation Lambda
+let _anthropicKey = null;
 
 // ─── Handler ──────────────────────────────────────────────────────────────────
 
@@ -53,12 +61,37 @@ async function getClientsActifs() {
   return res.Items || [];
 }
 
+// ─── Clé Anthropic via SSM ────────────────────────────────────────────────────
+
+async function getAnthropicKey() {
+  if (_anthropicKey) return _anthropicKey;
+  const res = await ssm.send(new GetParameterCommand({
+    Name:           '/coaching-immo/anthropic-api-key',
+    WithDecryption: true,
+  }));
+  _anthropicKey = res.Parameter.Value;
+  return _anthropicKey;
+}
+
+// ─── Création de token court ───────────────────────────────────────────────────
+
+async function creerToken(data) {
+  const token = crypto.randomBytes(3).toString('hex');
+  const ttl   = Math.floor(Date.now() / 1000) + (7 * 24 * 3600);
+
+  await ddb.send(new PutCommand({
+    TableName: TABLE_TOKENS,
+    Item: { token, ttl, ...data },
+  }));
+  return token;
+}
+
 // ─── Bilan hebdomadaire ────────────────────────────────────────────────────────
 
 async function traiterBilanHebdo(client, options = {}) {
-  const semaine    = getSemaineCourante();
+  const semaine      = getSemaineCourante();
   const dernierBilan = client.stats?.dernierBilan;
-  const dejaFait   = dernierBilan && getSemaineFromDate(dernierBilan) === semaine;
+  const dejaFait     = dernierBilan && getSemaineFromDate(dernierBilan) === semaine;
 
   if (dejaFait) {
     console.log(`${client.prenom} — bilan hebdo déjà fait, pas de SMS`);
@@ -71,31 +104,36 @@ async function traiterBilanHebdo(client, options = {}) {
     if (generated) questionQ4 = generated;
   }
 
-  const params = new URLSearchParams({
+  const tokenData = {
+    type:    'hebdo',
     userId:  client.userId,
     prenom:  client.prenom || '',
     mode:    getModeLabel(client.mode_actif),
     signal:  client.signal_semaine || '',
     q4:      questionQ4,
     semaine,
-  });
+  };
 
-  if (!client.signal_semaine) {
-    params.delete('q4');
-    params.delete('signal');
+  let token;
+  if (options.dryRun) {
+    token = crypto.randomBytes(3).toString('hex');
+  } else {
+    token = await creerToken(tokenData);
   }
 
-  const url     = `https://bilan.reussiraletranger.com/hebdo.html?${params}`;
-  const message = `Bonjour ${client.prenom}. Tu n'as pas encore fait ton bilan de la semaine. Complète-le ici (2 min) : ${url}`;
+  const url     = `https://bilan.reussiraletranger.com/hebdo.html?t=${token}`;
+  const message = `Bonjour ${client.prenom}. Ton bilan de la semaine est en attente. Sans ça, le système ne peut pas mesurer ta progression : ${url}`;
 
   if (options.dryRun) {
-    console.log(`[DRY-RUN] SMS ${client.prenom} : ${url}`);
-    return { url, message };
+    console.log(`[DRY-RUN] ${client.prenom} — token: ${token}`);
+    console.log(`[DRY-RUN] URL: ${url}`);
+    console.log(`[DRY-RUN] SMS: ${message}`);
+    return { url, message, token };
   }
 
   await envoyerSMS(client.telephone, message);
   console.log(`SMS hebdo envoyé à ${client.prenom}`);
-  return { url, message };
+  return { url, message, token };
 }
 
 // ─── Bilan mensuel ────────────────────────────────────────────────────────────
@@ -104,8 +142,8 @@ async function traiterBilanMensuel(client, options = {}) {
   const moisPrec  = getMoisPrecedent();
   const histoMois = client.historique_mensuel?.[moisPrec] || {};
 
-  const CHAMPS   = ['epargne', 'epicerie_resto', 'abonnements',
-                    'vetements_divert', 'solde_credit', 'score_credit'];
+  const CHAMPS    = ['epargne', 'epicerie_resto', 'abonnements',
+                     'vetements_divert', 'solde_credit', 'score_credit'];
   const manquants = CHAMPS.filter(k => histoMois[k] === null || histoMois[k] === undefined);
 
   if (manquants.length === 0) {
@@ -113,36 +151,46 @@ async function traiterBilanMensuel(client, options = {}) {
     return;
   }
 
-  const params = new URLSearchParams({
+  const tokenData = {
+    type:      'mensuel',
     userId:    client.userId,
     prenom:    client.prenom || '',
     mois:      moisPrec,
-    manquants: manquants.join(','),
-  });
+    manquants: manquants,
+  };
 
-  const url  = `https://bilan.reussiraletranger.com/mensuel.html?${params}`;
-  const nb   = manquants.length;
-  const message = `Bonjour ${client.prenom}. Il manque ${nb} chiffre${nb > 1 ? 's' : ''} dans ton bilan de ${formatMois(moisPrec)}. Complète ici : ${url}`;
+  let token;
+  if (options.dryRun) {
+    token = crypto.randomBytes(3).toString('hex');
+  } else {
+    token = await creerToken(tokenData);
+  }
+
+  const url     = `https://bilan.reussiraletranger.com/mensuel.html?t=${token}`;
+  const message = `Bonjour ${client.prenom}. Ton bilan de ${formatMois(moisPrec)} est incomplet. Le système ne peut pas calculer ta progression : ${url}`;
 
   if (options.dryRun) {
-    console.log(`[DRY-RUN] SMS ${client.prenom} : ${url}`);
-    return { url, message };
+    console.log(`[DRY-RUN] ${client.prenom} — token: ${token}`);
+    console.log(`[DRY-RUN] URL: ${url}`);
+    console.log(`[DRY-RUN] SMS: ${message}`);
+    return { url, message, token };
   }
 
   await envoyerSMS(client.telephone, message);
-  console.log(`SMS mensuel envoyé à ${client.prenom} (${nb} champs manquants)`);
-  return { url, message };
+  console.log(`SMS mensuel envoyé à ${client.prenom} (${manquants.length} champs manquants)`);
+  return { url, message, token };
 }
 
 // ─── Génération question q4 via Anthropic ─────────────────────────────────────
 
 async function genererQuestionSignal(signal) {
   try {
+    const apiKey   = await getAnthropicKey();
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'Content-Type':      'application/json',
-        'x-api-key':         process.env.ANTHROPIC_API_KEY,
+        'x-api-key':         apiKey,
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
@@ -232,7 +280,7 @@ function getModeLabel(modeActif) {
   return labels[modeActif] || modeActif || '';
 }
 
-// ─── Exports (utilisés par send-sms-manual.js) ────────────────────────────────
+// ─── Exports ──────────────────────────────────────────────────────────────────
 
 module.exports = {
   traiterBilanHebdo,
@@ -244,4 +292,5 @@ module.exports = {
   getSemaineFromDate,
   getMoisPrecedent,
   formatMois,
+  creerToken,
 };

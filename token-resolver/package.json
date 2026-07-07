@@ -1,0 +1,16 @@
+{
+  "name": "token-resolver",
+  "version": "1.0.0",
+  "description": "Lambda token resolver — lecture tokens formulaire coaching immo",
+  "main": "token-resolver-handler.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "syntax": "node -c token-resolver-handler.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.398.0",
+    "@aws-sdk/lib-dynamodb": "^3.398.0"
+  }
+}

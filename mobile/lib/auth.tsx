@@ -1,0 +1,55 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+interface AuthUser {
+  token:    string;
+  userId:   string;
+  email:    string;
+  prenom:   string;
+  timezone: string;
+}
+
+interface AuthContextType {
+  user:    AuthUser | null;
+  loading: boolean;
+  signIn:  (userData: AuthUser) => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextType | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user,    setUser]    = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    AsyncStorage.getItem('auth_user')
+      .then(stored => {
+        if (stored) setUser(JSON.parse(stored));
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function signIn(userData: AuthUser) {
+    await AsyncStorage.setItem('auth_user',  JSON.stringify(userData));
+    await AsyncStorage.setItem('jwt_token',  userData.token);
+    setUser(userData);
+  }
+
+  async function signOut() {
+    await AsyncStorage.multiRemove(['auth_user', 'jwt_token']);
+    setUser(null);
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, loading, signIn, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

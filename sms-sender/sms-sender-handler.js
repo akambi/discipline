@@ -282,7 +282,22 @@ function getModeLabel(modeActif) {
 
 // ─── Exports ──────────────────────────────────────────────────────────────────
 
+// Point d'entrée Lambda
+exports.handler = async (event) => {
+  const triggerType = detectTriggerType(event);
+  const clients     = await getClientsActifs();
+
+  for (const client of clients) {
+    if (triggerType === 'hebdo') {
+      await traiterBilanHebdo(client);
+    } else if (triggerType === 'mensuel') {
+      await traiterBilanMensuel(client);
+    }
+  }
+};
+
 module.exports = {
+  handler: exports.handler,   // ← inclure le handler explicitement
   traiterBilanHebdo,
   traiterBilanMensuel,
   getClientsActifs,

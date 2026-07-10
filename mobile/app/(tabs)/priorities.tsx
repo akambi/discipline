@@ -1,0 +1,156 @@
+import { useState, useCallback } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
+  ActivityIndicator, Alert, RefreshControl,
+} from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { fetchPrioritiesToday, recalculatePriorities, Signal } from '../../lib/api';
+
+const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }> = {
+  critique:    { bg: '#450a0a', text: '#f87171', label: '🔴 Critique' },
+  important:   { bg: '#1c1917', text: '#fb923c', label: '🟠 Important' },
+  opportunite: { bg: '#0f2c1f', text: '#4ade80', label: '🟢 Opportunité' },
+};
+
+export default function PrioritiesScreen() {
+  const [signaux,       setSignaux]       = useState<Signal[]>([]);
+  const [date,          setDate]          = useState('');
+  const [empty,         setEmpty]         = useState(false);
+  const [loading,       setLoading]       = useState(true);
+  const [refreshing,    setRefreshing]    = useState(false);
+  const [recalculating, setRecalculating] = useState(false);
+
+  async function load() {
+    try {
+      const res = await fetchPrioritiesToday();
+      setSignaux(res.signaux);
+      setDate(res.date);
+      setEmpty(!!res.empty || res.signaux.length === 0);
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }
+
+  useFocusEffect(useCallback(() => { load(); }, []));
+
+  async function handleRecalculate() {
+    setRecalculating(true);
+    try {
+      const res = await recalculatePriorities();
+      setSignaux(res.signaux);
+      setEmpty(res.signaux.length === 0);
+    } catch (e: any) {
+      Alert.alert('Erreur recalcul', e.message);
+    } finally {
+      setRecalculating(false);
+    }
+  }
+
+  function renderSignal(signal: Signal, index: number) {
+    const style = SIGNAL_STYLES[signal.signal] ?? SIGNAL_STYLES.opportunite;
+    return (
+      <View key={signal.taskId} style={[styles.card, { backgroundColor: style.bg }]}>
+        <View style={styles.cardHeader}>
+          <Text style={[styles.rank, { color: style.text }]}>#{index + 1}</Text>
+          <Text style={[styles.signalLabel, { color: style.text }]}>{style.label}</Text>
+          {signal.profilLie && (
+            <Text style={styles.profilBadge}>{signal.profilLie}</Text>
+          )}
+        </View>
+        <Text style={styles.content}>{signal.content}</Text>
+        <Text style={styles.raison}>{signal.raison}</Text>
+        {signal.question && (
+          <View style={styles.questionBox}>
+            <Text style={styles.questionText}>❓ {signal.question}</Text>
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.headerRow}>
+        <View>
+          <Text style={styles.header}>Priorités du jour</Text>
+          {date && <Text style={styles.date}>{new Date(date).toLocaleDateString('fr-CA', { weekday: 'long', month: 'long', day: 'numeric' })}</Text>}
+        </View>
+        <TouchableOpacity
+          style={[styles.recalcBtn, recalculating && styles.recalcBtnDisabled]}
+          onPress={handleRecalculate}
+          disabled={recalculating}
+        >
+          {recalculating
+            ? <ActivityIndicator size="small" color="#6c63ff" />
+            : <Text style={styles.recalcBtnText}>↻ Recalculer</Text>
+          }
+        </TouchableOpacity>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator color="#6c63ff" style={{ marginTop: 60 }} />
+      ) : (
+        <ScrollView
+          contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#6c63ff" />
+          }
+        >
+          {empty ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyIcon}>🌙</Text>
+              <Text style={styles.emptyTitle}>Pas encore de signaux</Text>
+              <Text style={styles.emptyText}>
+                Le moteur génère tes 3 priorités chaque soir à 21h.{'\n'}
+                Tu peux forcer le recalcul maintenant.
+              </Text>
+            </View>
+          ) : (
+            signaux.map((s, i) => renderSignal(s, i))
+          )}
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container:   { flex: 1, backgroundColor: '#1a1a2e' },
+  headerRow: {
+    flexDirection: 'row', alignItems: 'flex-start',
+    justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16,
+  },
+  header:    { fontSize: 26, fontWeight: '700', color: '#fff' },
+  date:      { fontSize: 13, color: '#666', marginTop: 2 },
+  recalcBtn: {
+    backgroundColor: '#16213e', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14,
+    borderWidth: 1, borderColor: '#2d2d4e', marginTop: 4, minWidth: 100, alignItems: 'center',
+  },
+  recalcBtnDisabled: { opacity: 0.5 },
+  recalcBtnText:     { color: '#6c63ff', fontSize: 13, fontWeight: '600' },
+  card: {
+    borderRadius: 16, padding: 18, marginBottom: 14,
+    borderWidth: 1, borderColor: '#ffffff15',
+  },
+  cardHeader:   { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  rank:         { fontSize: 20, fontWeight: '800' },
+  signalLabel:  { fontSize: 13, fontWeight: '700' },
+  profilBadge: {
+    marginLeft: 'auto', backgroundColor: '#4c1d95', color: '#c4b5fd',
+    fontSize: 12, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10,
+  },
+  content:    { color: '#fff', fontSize: 17, lineHeight: 24, marginBottom: 8 },
+  raison:     { color: '#888', fontSize: 13, fontStyle: 'italic', marginBottom: 8 },
+  questionBox: {
+    backgroundColor: '#ffffff0d', borderRadius: 10, padding: 10, marginTop: 4,
+  },
+  questionText: { color: '#d1d5db', fontSize: 14 },
+  emptyBox: { alignItems: 'center', marginTop: 60, paddingHorizontal: 32 },
+  emptyIcon:  { fontSize: 64, marginBottom: 16 },
+  emptyTitle: { fontSize: 20, fontWeight: '700', color: '#fff', marginBottom: 12 },
+  emptyText:  { color: '#666', fontSize: 15, textAlign: 'center', lineHeight: 22 },
+});

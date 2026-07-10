@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Pilotage",
+    "slug": "pilotage",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "pilotage",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1a1a2e"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.akambi.pilotage",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Pilotage utilise la reconnaissance vocale pour capturer tes tâches par dictée.",
+        "NSMicrophoneUsageDescription": "Pilotage utilise le microphone pour la dictée vocale de tes tâches."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1a1a2e"
+      },
+      "package": "com.akambi.pilotage"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#1a1a2e"
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Pilotage utilise le micro pour la dictée vocale.",
+          "speechRecognitionPermission": "Pilotage utilise la reconnaissance vocale pour capturer vos tâches."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

@@ -6,7 +6,7 @@ const REGION         = process.env.DYNAMODB_REGION || 'ca-central-1';
 const TABLE_PROFILS  = process.env.TABLE_PROFILS   || 'discipline_profils';
 const TABLE_TASKS    = process.env.TABLE_TASKS     || 'discipline_tasks';
 const TABLE_SIGNAUX  = process.env.TABLE_SIGNAUX   || 'discipline_signaux_soir';
-const TABLE_USERS    = process.env.TABLE_USERS     || 'coaching-immo-users';
+const TABLE_USERS    = process.env.TABLE_USERS     || 'discipline_users';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 

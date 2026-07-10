@@ -1,0 +1,134 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const API_BASE = process.env.EXPO_PUBLIC_API_BASE ?? 'https://4gjugdyqr2.execute-api.us-east-1.amazonaws.com/default';
+
+async function getToken(): Promise<string | null> {
+  return AsyncStorage.getItem('jwt_token');
+}
+
+async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  const token = await getToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> ?? {}),
+  };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  return fetch(`${API_BASE}${path}`, { ...options, headers });
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+
+export async function requestMagicLink(email: string) {
+  const res = await fetch(`${API_BASE}/auth/magic-link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) throw new Error((await res.json()).error ?? 'Erreur réseau');
+  return res.json();
+}
+
+export async function verifyMagicLink(token: string) {
+  const res = await fetch(`${API_BASE}/auth/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Lien invalide');
+  return data as { token: string; userId: string; email: string; prenom: string; timezone: string; isNew: boolean };
+}
+
+// ─── Capture ──────────────────────────────────────────────────────────────────
+
+export async function captureTask(content: string) {
+  const res = await apiFetch('/tasks/capture', {
+    method: 'POST',
+    body: JSON.stringify({ content }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur capture');
+  return data as { success: boolean; taskId: string; category: string; profilLie: string | null; nonNegociableLie: string | null };
+}
+
+// ─── Tasks ────────────────────────────────────────────────────────────────────
+
+export interface Task {
+  userId: string;
+  taskId: string;
+  content: string;
+  category: string;
+  profilLie: string | null;
+  nonNegociableLie: string | null;
+  statut: 'en_cours' | 'complete';
+  createdAt: string;
+  dateCompletion: string | null;
+  deadline: string | null;
+}
+
+export async function fetchTasks(params: {
+  search?: string;
+  statut?: 'en_cours' | 'complete';
+  cursor?: string;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params.search)  qs.set('search',  params.search);
+  if (params.statut)  qs.set('statut',  params.statut);
+  if (params.cursor)  qs.set('cursor',  params.cursor);
+  if (params.limit)   qs.set('limit',   String(params.limit));
+
+  const res  = await apiFetch(`/tasks?${qs}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement tâches');
+  return data as { tasks: Task[]; cursor: string | null };
+}
+
+export async function markTaskComplete(taskId: string, statut: 'en_cours' | 'complete') {
+  const res  = await apiFetch(`/tasks/${taskId}`, {
+    method: 'PATCH',
+    body:   JSON.stringify({ statut }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour');
+  return data;
+}
+
+// ─── Priorities ───────────────────────────────────────────────────────────────
+
+export interface Signal {
+  taskId: string;
+  content: string;
+  signal: 'critique' | 'important' | 'opportunite';
+  raison: string;
+  profilLie: string | null;
+  nonNegociableLie: string | null;
+  question: string;
+}
+
+export async function fetchPrioritiesToday() {
+  const res  = await apiFetch('/priorities/today');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur priorités');
+  return data as { date: string; signaux: Signal[]; empty?: boolean; recalculeManuel?: boolean };
+}
+
+export async function recalculatePriorities() {
+  const res  = await apiFetch('/priorities/recalculate', { method: 'POST' });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur recalcul');
+  return data as { success: boolean; signaux: Signal[] };
+}
+
+// ─── Push ─────────────────────────────────────────────────────────────────────
+
+export async function registerPushToken(expoPushToken: string, timezone: string) {
+  const res = await apiFetch('/push/register', {
+    method: 'POST',
+    body:   JSON.stringify({ expoPushToken, timezone }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur enregistrement push');
+  return data;
+}

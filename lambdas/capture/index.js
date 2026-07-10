@@ -1,14 +1,39 @@
+'use strict';
+
+const jwt      = require('jsonwebtoken');
 const { DynamoDBClient }                                        = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, QueryCommand, PutCommand }       = require('@aws-sdk/lib-dynamodb');
 const { v4: uuidv4 }                                             = require('uuid');
 const { extractTask }                                            = require('./extractTask');
 
-const REGION       = process.env.DYNAMODB_REGION  || 'ca-central-1';
-const TABLE_PROFILS = process.env.TABLE_PROFILS   || 'discipline_profils';
-const TABLE_TASKS   = process.env.TABLE_TASKS     || 'discipline_tasks';
-const API_KEY       = process.env.DISCIPLINE_API_KEY;
+const REGION        = process.env.DYNAMODB_REGION  || 'ca-central-1';
+const TABLE_PROFILS = process.env.TABLE_PROFILS    || 'discipline_profils';
+const TABLE_TASKS   = process.env.TABLE_TASKS      || 'discipline_tasks';
+const JWT_SECRET    = process.env.DISCIPLINE_JWT_SECRET;
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
+
+const CORS_HEADERS = {
+  'Content-Type': 'application/json',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function respond(statusCode, body) {
+  return { statusCode, headers: CORS_HEADERS, body: JSON.stringify(body) };
+}
+
+function verifyJwt(event) {
+  const authHeader = event.headers?.Authorization || event.headers?.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) return null;
+  try {
+    return jwt.verify(token, JWT_SECRET);
+  } catch {
+    return null;
+  }
+}
 
 async function getProfilsActifs(userId) {
   const res = await ddb.send(new QueryCommand({
@@ -21,33 +46,35 @@ async function getProfilsActifs(userId) {
 }
 
 exports.handler = async (event) => {
-  const auth = event.headers?.Authorization || event.headers?.authorization || '';
-  if (API_KEY && auth !== `Bearer ${API_KEY}`) {
-    return { statusCode: 401, body: JSON.stringify({ error: 'Unauthorized' }) };
+  if (event.httpMethod === 'OPTIONS') {
+    return { statusCode: 200, headers: CORS_HEADERS, body: '' };
   }
+
+  const claims = verifyJwt(event);
+  if (!claims) {
+    return respond(401, { error: 'Token JWT invalide ou manquant' });
+  }
+
+  const { userId } = claims;
 
   let body;
   try {
     body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
   } catch {
-    return { statusCode: 400, body: JSON.stringify({ error: 'Corps JSON invalide' }) };
+    return respond(400, { error: 'Corps JSON invalide' });
   }
 
-  const { userId, content } = body;
-  if (!userId || !content) {
-    return { statusCode: 400, body: JSON.stringify({ error: 'userId et content sont requis' }) };
+  const { content } = body;
+  if (!content) {
+    return respond(400, { error: 'content est requis' });
   }
 
   const profilsActifs = await getProfilsActifs(userId);
 
-  // Enforce max 2 active profiles
   if (profilsActifs.length > 2) {
-    return {
-      statusCode: 400,
-      body: JSON.stringify({
-        error: `Max 2 profils actifs autorisés. ${profilsActifs.length} profils actifs détectés.`,
-      }),
-    };
+    return respond(400, {
+      error: `Max 2 profils actifs autorisés. ${profilsActifs.length} profils actifs détectés.`,
+    });
   }
 
   const extracted = await extractTask(content, profilsActifs);
@@ -61,21 +88,18 @@ exports.handler = async (event) => {
     deadline:         extracted.deadline         || null,
     profilLie:        extracted.profilLie        || null,
     nonNegociableLie: extracted.nonNegociableLie || null,
-    status:           'active',
+    statut:           'en_cours',
     createdAt:        new Date().toISOString(),
+    dateCompletion:   null,
   };
 
   await ddb.send(new PutCommand({ TableName: TABLE_TASKS, Item: task }));
 
-  return {
-    statusCode: 200,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      success: true,
-      taskId,
-      category:         task.category,
-      profilLie:        task.profilLie,
-      nonNegociableLie: task.nonNegociableLie,
-    }),
-  };
+  return respond(200, {
+    success: true,
+    taskId,
+    category:         task.category,
+    profilLie:        task.profilLie,
+    nonNegociableLie: task.nonNegociableLie,
+  });
 };

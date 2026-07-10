@@ -1,8 +1,37 @@
-const { DynamoDBClient, CreateTableCommand, ListTablesCommand } = require('@aws-sdk/client-dynamodb');
+const { DynamoDBClient, CreateTableCommand, ListTablesCommand, UpdateTableCommand } = require('@aws-sdk/client-dynamodb');
 
 const REGION = process.env.DYNAMODB_REGION || 'ca-central-1';
 
 const tables = [
+  {
+    TableName: 'discipline_users',
+    KeySchema: [
+      { AttributeName: 'userId', KeyType: 'HASH' },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: 'userId',  AttributeType: 'S' },
+      { AttributeName: 'email',   AttributeType: 'S' },
+    ],
+    GlobalSecondaryIndexes: [
+      {
+        IndexName: 'email-index',
+        KeySchema: [{ AttributeName: 'email', KeyType: 'HASH' }],
+        Projection: { ProjectionType: 'ALL' },
+      },
+    ],
+    BillingMode: 'PAY_PER_REQUEST',
+  },
+  {
+    TableName: 'discipline_magic_tokens',
+    KeySchema: [
+      { AttributeName: 'token', KeyType: 'HASH' },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: 'token', AttributeType: 'S' },
+    ],
+    BillingMode: 'PAY_PER_REQUEST',
+    // TTL attribute: ttl (epoch seconds) — enable via AWS console or CLI
+  },
   {
     TableName: 'discipline_profils',
     KeySchema: [
@@ -22,8 +51,19 @@ const tables = [
       { AttributeName: 'taskId', KeyType: 'RANGE' },
     ],
     AttributeDefinitions: [
-      { AttributeName: 'userId', AttributeType: 'S' },
-      { AttributeName: 'taskId', AttributeType: 'S' },
+      { AttributeName: 'userId',    AttributeType: 'S' },
+      { AttributeName: 'taskId',    AttributeType: 'S' },
+      { AttributeName: 'createdAt', AttributeType: 'S' },
+    ],
+    GlobalSecondaryIndexes: [
+      {
+        IndexName: 'userId-createdAt-index',
+        KeySchema: [
+          { AttributeName: 'userId',    KeyType: 'HASH' },
+          { AttributeName: 'createdAt', KeyType: 'RANGE' },
+        ],
+        Projection: { ProjectionType: 'ALL' },
+      },
     ],
     BillingMode: 'PAY_PER_REQUEST',
   },

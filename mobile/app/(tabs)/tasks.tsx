@@ -1,0 +1,201 @@
+import { useState, useCallback, useRef } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity,
+  ActivityIndicator, Alert, RefreshControl,
+} from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { fetchTasks, markTaskComplete, Task } from '../../lib/api';
+
+type Filter = 'all' | 'en_cours' | 'complete';
+
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: 'all',      label: 'Toutes' },
+  { key: 'en_cours', label: 'En cours' },
+  { key: 'complete', label: 'Complétées' },
+];
+
+const CATEGORY_LABELS: Record<string, string> = {
+  admin:     '📋 Admin',
+  revenu:    '💰 Revenu',
+  projet:    '🚀 Projet',
+  personnel: '👤 Personnel',
+};
+
+export default function TasksScreen() {
+  const [tasks,      setTasks]      = useState<Task[]>([]);
+  const [search,     setSearch]     = useState('');
+  const [filter,     setFilter]     = useState<Filter>('all');
+  const [loading,    setLoading]    = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [cursor,     setCursor]     = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  async function loadTasks(reset = true, searchQuery = search) {
+    if (reset) { setLoading(true); setCursor(null); }
+    try {
+      const res = await fetchTasks({
+        search: searchQuery || undefined,
+        statut: filter === 'all' ? undefined : filter,
+        cursor: reset ? undefined : cursor ?? undefined,
+      });
+      setTasks(prev => reset ? res.tasks : [...prev, ...res.tasks]);
+      setCursor(res.cursor);
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
+    }
+  }
+
+  useFocusEffect(useCallback(() => { loadTasks(true); }, [filter]));
+
+  function handleSearchChange(text: string) {
+    setSearch(text);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => loadTasks(true, text), 300);
+  }
+
+  async function handleMarkComplete(task: Task) {
+    const newStatut = task.statut === 'en_cours' ? 'complete' : 'en_cours';
+    try {
+      await markTaskComplete(task.taskId, newStatut);
+      setTasks(prev => prev.map(t =>
+        t.taskId === task.taskId ? { ...t, statut: newStatut } : t,
+      ));
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    }
+  }
+
+  function handleLoadMore() {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    loadTasks(false);
+  }
+
+  function renderTask({ item }: { item: Task }) {
+    const done = item.statut === 'complete';
+    return (
+      <View style={[styles.card, done && styles.cardDone]}>
+        <View style={styles.cardBody}>
+          <Text style={[styles.taskContent, done && styles.taskContentDone]} numberOfLines={3}>
+            {item.content}
+          </Text>
+          <View style={styles.cardMeta}>
+            <Text style={styles.metaText}>{CATEGORY_LABELS[item.category] ?? item.category}</Text>
+            {item.profilLie && <Text style={styles.metaProfil}>{item.profilLie}</Text>}
+            <Text style={styles.metaDate}>
+              {new Date(item.createdAt).toLocaleDateString('fr-CA', { month: 'short', day: 'numeric' })}
+            </Text>
+          </View>
+        </View>
+        <TouchableOpacity
+          style={[styles.checkBtn, done && styles.checkBtnDone]}
+          onPress={() => handleMarkComplete(item)}
+        >
+          <Text style={styles.checkIcon}>{done ? '↩' : '✓'}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <Text style={styles.header}>Mes tâches</Text>
+
+      <TextInput
+        style={styles.searchInput}
+        value={search}
+        onChangeText={handleSearchChange}
+        placeholder="Rechercher…"
+        placeholderTextColor="#555"
+        clearButtonMode="while-editing"
+      />
+
+      <View style={styles.filterRow}>
+        {FILTERS.map(f => (
+          <TouchableOpacity
+            key={f.key}
+            style={[styles.filterBtn, filter === f.key && styles.filterBtnActive]}
+            onPress={() => setFilter(f.key)}
+          >
+            <Text style={[styles.filterText, filter === f.key && styles.filterTextActive]}>
+              {f.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {loading ? (
+        <ActivityIndicator color="#6c63ff" style={{ marginTop: 40 }} />
+      ) : (
+        <FlatList
+          data={tasks}
+          keyExtractor={t => t.taskId}
+          renderItem={renderTask}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => { setRefreshing(true); loadTasks(true); }}
+              tintColor="#6c63ff"
+            />
+          }
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.3}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color="#6c63ff" style={{ margin: 16 }} /> : null}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Text style={styles.emptyText}>Aucune tâche{search ? ` pour "${search}"` : ''}</Text>
+            </View>
+          }
+          contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container:    { flex: 1, backgroundColor: '#1a1a2e' },
+  header:       { fontSize: 26, fontWeight: '700', color: '#fff', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 },
+  searchInput: {
+    backgroundColor: '#16213e', color: '#fff', fontSize: 16,
+    paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12,
+    marginHorizontal: 16, marginBottom: 12,
+    borderWidth: 1, borderColor: '#2d2d4e',
+  },
+  filterRow:       { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 8 },
+  filterBtn:       { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 20, backgroundColor: '#16213e' },
+  filterBtnActive: { backgroundColor: '#6c63ff' },
+  filterText:      { color: '#888', fontSize: 14, fontWeight: '600' },
+  filterTextActive: { color: '#fff' },
+  card: {
+    backgroundColor: '#16213e', borderRadius: 14, padding: 16,
+    marginBottom: 10, flexDirection: 'row', alignItems: 'center',
+    borderWidth: 1, borderColor: '#2d2d4e',
+  },
+  cardDone:         { opacity: 0.55 },
+  cardBody:         { flex: 1, marginRight: 12 },
+  taskContent:      { color: '#fff', fontSize: 16, lineHeight: 22, marginBottom: 8 },
+  taskContentDone:  { textDecorationLine: 'line-through', color: '#666' },
+  cardMeta:         { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  metaText:         { color: '#666', fontSize: 12 },
+  metaProfil: {
+    color: '#c4b5fd', fontSize: 12,
+    backgroundColor: '#4c1d95', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10,
+  },
+  metaDate:         { color: '#444', fontSize: 12 },
+  checkBtn: {
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: '#0f3460', alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: '#6c63ff',
+  },
+  checkBtnDone:    { backgroundColor: '#4ade8022', borderColor: '#4ade80' },
+  checkIcon:       { color: '#6c63ff', fontSize: 18, fontWeight: '700' },
+  empty:           { alignItems: 'center', marginTop: 60 },
+  emptyText:       { color: '#555', fontSize: 16 },
+});

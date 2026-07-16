@@ -135,14 +135,16 @@ export default function CaptureScreen() {
         <Text style={styles.listeningLabel}>Écoute en cours…</Text>
       )}
 
-      {transcript ? (
-        <ScrollView style={styles.transcriptBox} contentContainerStyle={{ padding: 16 }}>
-          <Text style={styles.transcriptText}>{transcript}</Text>
-        </ScrollView>
+      {listening ? (
+        transcript ? (
+          <ScrollView style={styles.transcriptBox} contentContainerStyle={{ padding: 16 }}>
+            <Text style={styles.transcriptText}>{transcript}</Text>
+          </ScrollView>
+        ) : (
+          <Text style={styles.hint}>Parle maintenant…</Text>
+        )
       ) : (
-        <Text style={styles.hint}>
-          {listening ? 'Parle maintenant…' : 'Ou tape ta tâche directement :'}
-        </Text>
+        !transcript && <Text style={styles.hint}>Ou tape ta tâche directement :</Text>
       )}
 
       {!listening && (

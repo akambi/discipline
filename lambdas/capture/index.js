@@ -6,7 +6,7 @@ const { DynamoDBDocumentClient, QueryCommand, PutCommand }       = require('@aws
 const { v4: uuidv4 }                                             = require('uuid');
 const { extractTask }                                            = require('./extractTask');
 
-const REGION        = process.env.DYNAMODB_REGION  || 'ca-central-1';
+const REGION        = process.env.DYNAMODB_REGION  || 'us-east-1';
 const TABLE_PROFILS = process.env.TABLE_PROFILS    || 'discipline_profils';
 const TABLE_TASKS   = process.env.TABLE_TASKS      || 'discipline_tasks';
 const JWT_SECRET    = process.env.DISCIPLINE_JWT_SECRET;

@@ -1,6 +1,6 @@
 const { DynamoDBClient, CreateTableCommand, ListTablesCommand, UpdateTableCommand } = require('@aws-sdk/client-dynamodb');
 
-const REGION = process.env.DYNAMODB_REGION || 'ca-central-1';
+const REGION = process.env.DYNAMODB_REGION || 'us-east-1';
 
 const tables = [
   {

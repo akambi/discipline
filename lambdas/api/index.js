@@ -5,7 +5,7 @@ const { DynamoDBClient }                                              = require(
 const { DynamoDBDocumentClient, QueryCommand, GetCommand, UpdateCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 const { LambdaClient, InvokeCommand }                                 = require('@aws-sdk/client-lambda');
 
-const REGION           = process.env.DYNAMODB_REGION       || 'ca-central-1';
+const REGION           = process.env.DYNAMODB_REGION       || 'us-east-1';
 const TABLE_TASKS      = process.env.TABLE_TASKS           || 'discipline_tasks';
 const TABLE_SIGNAUX    = process.env.TABLE_SIGNAUX         || 'discipline_signaux_soir';
 const TABLE_USERS      = process.env.TABLE_USERS           || 'discipline_users';
@@ -84,7 +84,7 @@ async function handleGetTasks(event, userId) {
 // ─── PATCH /tasks/:taskId ─────────────────────────────────────────────────────
 
 async function handlePatchTask(event, userId) {
-  const taskId = event.pathParameters?.taskId;
+  const path = event.path || event.rawPath || ''; const taskId = path.split('/').filter(Boolean).pop();
   if (!taskId) return respond(400, { error: 'taskId requis' });
 
   let body = {};
@@ -201,7 +201,7 @@ async function handlePushRegister(event, userId) {
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
+  if ((event.httpMethod || event.requestContext?.http?.method) === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };
   }
 
@@ -209,7 +209,7 @@ exports.handler = async (event) => {
   if (!claims) return respond(401, { error: 'Token JWT invalide ou manquant' });
 
   const { userId } = claims;
-  const method     = event.httpMethod || 'GET';
+  const method     = event.httpMethod || event.requestContext?.http?.method || 'GET';
   const path       = event.path || event.rawPath || '';
 
   if (method === 'GET'  && path.endsWith('/tasks'))                  return handleGetTasks(event, userId);

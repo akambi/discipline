@@ -11,6 +11,10 @@ const TABLE_USERS  = process.env.DYNAMO_TABLE        || 'coaching-immo-users';
 const TABLE_TOKENS = process.env.DYNAMO_TOKENS_TABLE || 'coaching-immo-tokens';
 const REGION       = process.env.AWS_REGION          || 'us-east-1';
 
+// Webhook temporaire (Make.com) — en attendant la validation SMS par AWS
+const SMS_WEBHOOK_URL = process.env.SMS_WEBHOOK_URL
+  || 'https://hook.eu2.make.com/1p4g0m1q2q6ani6jtxrmji15ad9qoi38';
+
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 const sns = new SNSClient({ region: REGION });
 const ssm = new SSMClient({ region: REGION });
@@ -215,19 +219,40 @@ Réponds uniquement avec la question, rien d'autre.`,
   }
 }
 
-// ─── Envoi SMS via AWS SNS ────────────────────────────────────────────────────
+// ─── Envoi SMS via AWS SNS + webhook Make.com (en parallèle) ─────────────────
 
 async function envoyerSMS(telephone, message) {
-  await sns.send(new PublishCommand({
-    PhoneNumber: telephone,
-    Message:     message,
-    MessageAttributes: {
-      'AWS.SNS.SMS.SMSType': {
-        DataType:    'String',
-        StringValue: 'Transactional',
+  const [snsResult, webhookResult] = await Promise.allSettled([
+    sns.send(new PublishCommand({
+      PhoneNumber: telephone,
+      Message:     message,
+      MessageAttributes: {
+        'AWS.SNS.SMS.SMSType': {
+          DataType:    'String',
+          StringValue: 'Transactional',
+        },
       },
-    },
-  }));
+    })),
+    envoyerVersWebhook(telephone, message),
+  ]);
+
+  if (snsResult.status === 'rejected') {
+    console.error('envoyerSMS — échec SNS:', snsResult.reason?.message || snsResult.reason);
+  }
+  if (webhookResult.status === 'rejected') {
+    console.error('envoyerSMS — échec webhook:', webhookResult.reason?.message || webhookResult.reason);
+  }
+}
+
+async function envoyerVersWebhook(telephone, message) {
+  const res = await fetch(SMS_WEBHOOK_URL, {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ telephone, message }),
+  });
+  if (!res.ok) {
+    throw new Error(`Webhook HTTP ${res.status}`);
+  }
 }
 
 // ─── Utilitaires date ─────────────────────────────────────────────────────────

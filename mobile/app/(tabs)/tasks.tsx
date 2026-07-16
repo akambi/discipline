@@ -23,6 +23,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export default function TasksScreen() {
+  console.log('🟣 TasksScreen RENDER');
   const [tasks,      setTasks]      = useState<Task[]>([]);
   const [search,     setSearch]     = useState('');
   const [filter,     setFilter]     = useState<Filter>('all');
@@ -60,16 +61,24 @@ export default function TasksScreen() {
   }
 
   async function handleMarkComplete(task: Task) {
-    const newStatut = task.statut === 'en_cours' ? 'complete' : 'en_cours';
-    try {
-      await markTaskComplete(task.taskId, newStatut);
-      setTasks(prev => prev.map(t =>
+  const newStatut = task.statut === 'en_cours' ? 'complete' : 'en_cours';
+  console.log('🔵 Avant appel, taskId:', task.taskId, 'newStatut:', newStatut);
+  try {
+    const result = await markTaskComplete(task.taskId, newStatut);
+    console.log('🟢 Réponse API:', JSON.stringify(result));
+    setTasks(prev => {
+      console.log('🟡 Tasks avant map:', prev.length);
+      const updated = prev.map(t =>
         t.taskId === task.taskId ? { ...t, statut: newStatut } : t,
-      ));
-    } catch (e: any) {
-      Alert.alert('Erreur', e.message);
-    }
+      );
+      console.log('🟡 Tasks après map:', updated.filter(t => t.statut === 'complete').length, 'complétées');
+      return updated;
+    });
+  } catch (e: any) {
+    console.log('🔴 ERREUR CATCHÉE:', e.message);
+    Alert.alert('Erreur', e.message);
   }
+}
 
   function handleLoadMore() {
     if (!cursor || loadingMore) return;

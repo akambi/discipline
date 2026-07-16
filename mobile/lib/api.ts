@@ -1,12 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE ?? 'https://4gjugdyqr2.execute-api.us-east-1.amazonaws.com/default';
+const AUTH_BASE    = process.env.EXPO_PUBLIC_AUTH_BASE    ?? 'https://vnptgcemoafkflkdu67gtgoysu0paomv.lambda-url.us-east-1.on.aws';
+const API_BASE      = process.env.EXPO_PUBLIC_API_BASE     ?? 'https://kvs6tyi2seg7jefoi6rss62ju40wxygk.lambda-url.us-east-1.on.aws';
+const CAPTURE_BASE  = process.env.EXPO_PUBLIC_CAPTURE_BASE ?? 'https://pw3oih2zbjbunnxjpgws4k5bie0upqnk.lambda-url.us-east-1.on.aws';
 
 async function getToken(): Promise<string | null> {
   return AsyncStorage.getItem('jwt_token');
 }
 
-async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+async function apiFetch(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<Response> {
   const token = await getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -14,13 +16,13 @@ async function apiFetch(path: string, options: RequestInit = {}): Promise<Respon
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  return fetch(`${API_BASE}${path}`, { ...options, headers });
+  return fetch(`${base}${path}`, { ...options, headers });
 }
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export async function requestMagicLink(email: string) {
-  const res = await fetch(`${API_BASE}/auth/magic-link`, {
+  const res = await fetch(`${AUTH_BASE}/auth/magic-link`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email }),
@@ -30,7 +32,7 @@ export async function requestMagicLink(email: string) {
 }
 
 export async function verifyMagicLink(token: string) {
-  const res = await fetch(`${API_BASE}/auth/verify`, {
+  const res = await fetch(`${AUTH_BASE}/auth/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
@@ -46,7 +48,7 @@ export async function captureTask(content: string) {
   const res = await apiFetch('/tasks/capture', {
     method: 'POST',
     body: JSON.stringify({ content }),
-  });
+  }, CAPTURE_BASE);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Erreur capture');
   return data as { success: boolean; taskId: string; category: string; profilLie: string | null; nonNegociableLie: string | null };
@@ -132,3 +134,4 @@ export async function registerPushToken(expoPushToken: string, timezone: string)
   if (!res.ok) throw new Error(data.error ?? 'Erreur enregistrement push');
   return data;
 }
+

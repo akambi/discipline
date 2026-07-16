@@ -5,7 +5,7 @@
 | Clé | Description |
 |---|---|
 | `DISCIPLINE_JWT_SECRET` | Secret JWT (min 32 chars, générer avec `openssl rand -hex 32`) |
-| `DYNAMODB_REGION` | Région DynamoDB (défaut: `ca-central-1`) |
+| `DYNAMODB_REGION` | Région DynamoDB (défaut: `us-east-1`) |
 | `SES_FROM_EMAIL` | Email expéditeur SES (doit être vérifié dans AWS SES) |
 | `APP_DEEP_LINK_BASE` | Deep link base (défaut: `pilotage://auth/verify`) |
 | `TABLE_USERS` | Nom table users (défaut: `discipline_users`) |
@@ -25,7 +25,7 @@ cd dynamo && node schema.js
 aws dynamodb update-time-to-live \
   --table-name discipline_magic_tokens \
   --time-to-live-specification Enabled=true,AttributeName=ttl \
-  --region ca-central-1
+  --region us-east-1
 
 # 3. Migrer les données akambi (dry-run d'abord)
 node dynamo/migrate-akambi.js --dry-run
@@ -45,7 +45,7 @@ aws lambda create-function \
   --zip-file fileb://../../discipline-auth-deploy.zip \
   --role arn:aws:iam::<ACCOUNT_ID>:role/discipline-lambda-role \
   --region us-east-1 \
-  --environment Variables="{DISCIPLINE_JWT_SECRET=<secret>,SES_FROM_EMAIL=noreply@akambi-fagbohoun.com}"
+  --environment Variables="{DISCIPLINE_JWT_SECRET=<secret>,SES_FROM_EMAIL=noreply@reussiraletranger.com}"
 ```
 
 ### discipline-api (tasks, priorities, push)

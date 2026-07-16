@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:PutItem",
+        "dynamodb:GetItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_magic_tokens",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_users",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_users/index/*",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_profils",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_profils/index/*",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_signaux_soir",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_signaux_soir/index/*",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_tasks",
+        "arn:aws:dynamodb:us-east-1:513316785187:table/discipline_tasks/index/*"
+      ]
+    }
+  ]
+}

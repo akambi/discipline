@@ -7,12 +7,12 @@ const { SESClient, SendEmailCommand }                            = require('@aws
 const jwt                                                        = require('jsonwebtoken');
 const { v4: uuidv4 }                                             = require('uuid');
 
-const REGION              = process.env.DYNAMODB_REGION    || 'ca-central-1';
+const REGION              = process.env.DYNAMODB_REGION    || 'us-east-1';
 const TABLE_USERS         = process.env.TABLE_USERS        || 'discipline_users';
 const TABLE_TOKENS        = process.env.TABLE_MAGIC_TOKENS || 'discipline_magic_tokens';
 const JWT_SECRET          = process.env.DISCIPLINE_JWT_SECRET;
 const SES_FROM_EMAIL      = process.env.SES_FROM_EMAIL     || 'noreply@akambi-fagbohoun.com';
-const APP_DEEP_LINK_BASE  = process.env.APP_DEEP_LINK_BASE || 'pilotage://auth/verify';
+const APP_DEEP_LINK_BASE  = process.env.APP_DEEP_LINK_BASE || 'pilotage://verify';
 const TOKEN_TTL_SECONDS   = 15 * 60; // 15 minutes
 const JWT_EXPIRES_IN      = '30d';
 
@@ -47,7 +47,7 @@ async function handleMagicLink(body) {
   }));
 
   const deepLink  = `${APP_DEEP_LINK_BASE}?token=${token}`;
-  const webLink   = `https://pilotage.akambi-fagbohoun.com/auth/verify?token=${token}`;
+  const webLink   = `https://pilotage.akambi.com/verify?token=${token}`;
 
   await ses.send(new SendEmailCommand({
     Source: SES_FROM_EMAIL,

@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Pilotage",
-    "slug": "pilotage",
+    "slug": "discipline",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -15,9 +15,11 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.akambi.pilotage",
+      "associatedDomains": ["applinks:pilotage.akambi.com"],
       "infoPlist": {
-        "NSSpeechRecognitionUsageDescription": "Pilotage utilise la reconnaissance vocale pour capturer tes tâches par dictée.",
-        "NSMicrophoneUsageDescription": "Pilotage utilise le microphone pour la dictée vocale de tes tâches."
+        "NSSpeechRecognitionUsageDescription": "Pilotage utilise la reconnaissance vocale pour capturer vos tâches.",
+        "NSMicrophoneUsageDescription": "Pilotage utilise le micro pour la dictée vocale.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -25,7 +27,10 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1a1a2e"
       },
-      "package": "com.akambi.pilotage"
+      "package": "com.akambi.pilotage",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -47,6 +52,15 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "31744ea9-5504-498d-9882-cc71cfb99d6a"
+      }
+    },
+    "owner": "reussir-a-letranger"
   }
 }

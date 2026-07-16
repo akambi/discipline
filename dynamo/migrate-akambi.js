@@ -16,7 +16,7 @@ const { DynamoDBDocumentClient, ScanCommand, PutCommand, DeleteCommand } = requi
 
 const LEGACY_USER_ID = 'akambi';
 const NEW_USER_ID    = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'; // fixed UUID for akambi
-const REGION         = process.env.DYNAMODB_REGION || 'ca-central-1';
+const REGION         = process.env.DYNAMODB_REGION || 'us-east-1';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 

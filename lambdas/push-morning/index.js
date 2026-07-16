@@ -10,7 +10,7 @@ const { DynamoDBClient }                                             = require('
 const { DynamoDBDocumentClient, ScanCommand, GetCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { sendExpoPush }                                               = require('./expo-push');
 
-const REGION        = process.env.DYNAMODB_REGION || 'ca-central-1';
+const REGION        = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_USERS   = process.env.TABLE_USERS     || 'discipline_users';
 const TABLE_SIGNAUX = process.env.TABLE_SIGNAUX   || 'discipline_signaux_soir';
 

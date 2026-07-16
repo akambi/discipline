@@ -9,8 +9,10 @@ const REGION           = process.env.DYNAMODB_REGION       || 'us-east-1';
 const TABLE_TASKS      = process.env.TABLE_TASKS           || 'discipline_tasks';
 const TABLE_SIGNAUX    = process.env.TABLE_SIGNAUX         || 'discipline_signaux_soir';
 const TABLE_USERS      = process.env.TABLE_USERS           || 'discipline_users';
+const TABLE_PROFILS    = process.env.TABLE_PROFILS         || 'discipline_profils';
 const JWT_SECRET       = process.env.DISCIPLINE_JWT_SECRET;
 const SOIR_LAMBDA_NAME = process.env.SOIR_LAMBDA_NAME     || 'discipline-pilotage-soir';
+const MAX_PROFILS_ACTIFS = 2;
 
 const ddb    = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 const lambda = new LambdaClient({ region: REGION });
@@ -198,6 +200,124 @@ async function handlePushRegister(event, userId) {
   return respond(200, { success: true });
 }
 
+// ─── Profils ──────────────────────────────────────────────────────────────────
+
+function slugify(nom) {
+  return nom
+    .normalize('NFD').replace(/[̀-ͯ]/g, '') // strip accents
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+}
+
+async function getProfils(userId) {
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_PROFILS,
+    KeyConditionExpression: 'userId = :uid',
+    ExpressionAttributeValues: { ':uid': userId },
+  }));
+  return res.Items || [];
+}
+
+// ─── GET /profils ─────────────────────────────────────────────────────────────
+
+async function handleGetProfils(userId) {
+  const profils = await getProfils(userId);
+  profils.sort((a, b) => (a.priorite ?? 99) - (b.priorite ?? 99));
+  return respond(200, { profils });
+}
+
+// ─── POST /profils ────────────────────────────────────────────────────────────
+
+async function handleCreateProfils(event, userId) {
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+
+  const { profils: nouveaux } = body;
+  if (!Array.isArray(nouveaux) || nouveaux.length === 0) {
+    return respond(400, { error: 'profils (tableau non vide) requis' });
+  }
+  if (nouveaux.some(p => !p || !String(p.nom || '').trim())) {
+    return respond(400, { error: 'Chaque profil doit avoir un "nom" non vide' });
+  }
+
+  const existants     = await getProfils(userId);
+  const existantsActifs = existants.filter(p => p.actif);
+
+  if (existantsActifs.length + nouveaux.length > MAX_PROFILS_ACTIFS) {
+    return respond(400, {
+      error: `Max ${MAX_PROFILS_ACTIFS} profils actifs autorisés. ${existantsActifs.length} déjà actif(s), ${nouveaux.length} demandé(s).`,
+    });
+  }
+
+  let nextPriorite = existantsActifs.reduce((max, p) => Math.max(max, p.priorite || 0), 0) + 1;
+  const now = new Date().toISOString();
+
+  const items = nouveaux.map(p => {
+    const nom      = String(p.nom).trim();
+    const profilId = (p.profilId && String(p.profilId).trim()) || slugify(nom) || `profil_${Date.now()}`;
+    return {
+      userId,
+      profilId,
+      nom,
+      objectifEmotionnel: nom,
+      actif:          true,
+      nonNegociables: [],
+      priorite:       nextPriorite++,
+      createdAt:      now,
+    };
+  });
+
+  for (const item of items) {
+    await ddb.send(new PutCommand({ TableName: TABLE_PROFILS, Item: item }));
+  }
+
+  return respond(200, { success: true, profils: items });
+}
+
+// ─── PATCH /profils/:profilId ─────────────────────────────────────────────────
+
+async function handlePatchProfil(event, userId) {
+  const path     = event.path || event.rawPath || '';
+  const profilId = path.split('/').filter(Boolean).pop();
+  if (!profilId) return respond(400, { error: 'profilId requis' });
+
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+
+  const { actif } = body;
+  if (typeof actif !== 'boolean') {
+    return respond(400, { error: 'actif (booléen) requis' });
+  }
+
+  if (actif) {
+    const existants = await getProfils(userId);
+    const actifsAutres = existants.filter(p => p.actif && p.profilId !== profilId);
+    if (actifsAutres.length >= MAX_PROFILS_ACTIFS) {
+      return respond(400, { error: `Max ${MAX_PROFILS_ACTIFS} profils actifs autorisés.` });
+    }
+  }
+
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE_PROFILS,
+    Key: { userId, profilId },
+    ConditionExpression: 'userId = :uid',
+    UpdateExpression: 'SET actif = :a',
+    ExpressionAttributeValues: { ':a': actif, ':uid': userId },
+  }));
+
+  return respond(200, { success: true, profilId, actif });
+}
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
@@ -217,6 +337,9 @@ exports.handler = async (event) => {
   if (method === 'GET'  && path.endsWith('/priorities/today'))       return handleGetPrioritiesToday(userId);
   if (method === 'POST' && path.endsWith('/priorities/recalculate')) return handleRecalculate(userId);
   if (method === 'POST' && path.endsWith('/push/register'))          return handlePushRegister(event, userId);
+  if (method === 'GET'  && path.endsWith('/profils'))                return handleGetProfils(userId);
+  if (method === 'POST' && path.endsWith('/profils'))                return handleCreateProfils(event, userId);
+  if (method === 'PATCH' && path.match(/\/profils\/[^/]+$/))         return handlePatchProfil(event, userId);
 
   return respond(404, { error: 'Route non trouvée' });
 };

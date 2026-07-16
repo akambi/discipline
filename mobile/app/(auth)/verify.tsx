@@ -23,7 +23,7 @@ export default function VerifyScreen() {
           prenom:   data.prenom,
           timezone: data.timezone,
         });
-        router.replace('/(tabs)/');
+        router.replace(data.isNew ? '/(onboarding)/objectifs' : '/(tabs)/');
       })
       .catch(e => setError(e.message ?? 'Lien invalide ou expiré'));
   }, [token]);

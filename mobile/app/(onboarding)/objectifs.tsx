@@ -1,0 +1,132 @@
+import { useState } from 'react';
+import {
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  KeyboardAvoidingView, Platform, TouchableWithoutFeedback, Keyboard,
+  ActivityIndicator, Alert, ScrollView,
+} from 'react-native';
+import { router } from 'expo-router';
+import { createProfils } from '../../lib/api';
+
+const MAX_OBJECTIFS = 2;
+
+export default function ObjectifsScreen() {
+  const [objectifs, setObjectifs] = useState<string[]>(['']);
+  const [loading,   setLoading]   = useState(false);
+
+  const nonVides = objectifs.map(o => o.trim()).filter(Boolean);
+
+  function updateObjectif(index: number, value: string) {
+    setObjectifs(prev => prev.map((o, i) => (i === index ? value : o)));
+  }
+
+  function addObjectif() {
+    if (objectifs.length >= MAX_OBJECTIFS) return;
+    setObjectifs(prev => [...prev, '']);
+  }
+
+  function removeObjectif(index: number) {
+    setObjectifs(prev => prev.filter((_, i) => i !== index));
+  }
+
+  async function handleContinue() {
+    if (nonVides.length === 0) return;
+    setLoading(true);
+    try {
+      await createProfils(nonVides.map(nom => ({ nom })));
+      router.replace('/(tabs)/');
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message ?? 'Impossible de créer tes objectifs');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleSkip() {
+    router.replace('/(tabs)/');
+  }
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <Text style={styles.emoji}>🎯</Text>
+          <Text style={styles.title}>Quels sont tes objectifs pour les prochains mois ?</Text>
+          <Text style={styles.subtitle}>
+            Un ou deux objectifs maximum — tu pourras ajuster les détails plus tard dans Réglages.
+          </Text>
+
+          {objectifs.map((val, i) => (
+            <View key={i} style={styles.row}>
+              <TextInput
+                style={styles.input}
+                value={val}
+                onChangeText={t => updateObjectif(i, t)}
+                placeholder="Ex. Achat maison"
+                placeholderTextColor="#666"
+                returnKeyType="done"
+              />
+              {objectifs.length > 1 && (
+                <TouchableOpacity style={styles.removeBtn} onPress={() => removeObjectif(i)}>
+                  <Text style={styles.removeBtnText}>✕</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ))}
+
+          {objectifs.length < MAX_OBJECTIFS && (
+            <TouchableOpacity style={styles.addBtn} onPress={addObjectif}>
+              <Text style={styles.addBtnText}>+ Ajouter un objectif</Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            style={[styles.btn, nonVides.length === 0 && styles.btnDisabled]}
+            onPress={handleContinue}
+            disabled={nonVides.length === 0 || loading}
+          >
+            {loading
+              ? <ActivityIndicator color="#fff" />
+              : <Text style={styles.btnText}>Continuer</Text>
+            }
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.skipBtn} onPress={handleSkip} disabled={loading}>
+            <Text style={styles.skipBtnText}>Passer pour l'instant</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#1a1a2e' },
+  content:   { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 48 },
+  emoji:     { fontSize: 48, textAlign: 'center', marginBottom: 16 },
+  title:     { fontSize: 24, fontWeight: '700', color: '#fff', textAlign: 'center', marginBottom: 12, lineHeight: 32 },
+  subtitle:  { fontSize: 14, color: '#aaa', textAlign: 'center', marginBottom: 32, lineHeight: 20 },
+  row:       { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  input: {
+    flex: 1, backgroundColor: '#16213e', color: '#fff',
+    fontSize: 17, padding: 16, borderRadius: 12,
+    borderWidth: 1, borderColor: '#2d2d4e',
+  },
+  removeBtn: {
+    width: 44, height: 44, borderRadius: 12, backgroundColor: '#16213e',
+    borderWidth: 1, borderColor: '#2d2d4e', alignItems: 'center', justifyContent: 'center',
+  },
+  removeBtnText: { color: '#f87171', fontSize: 18 },
+  addBtn:     { paddingVertical: 12, marginBottom: 24 },
+  addBtnText: { color: '#6c63ff', fontSize: 15, fontWeight: '600' },
+  btn: {
+    backgroundColor: '#6c63ff', borderRadius: 12,
+    paddingVertical: 18, alignItems: 'center', marginBottom: 12,
+  },
+  btnDisabled: { opacity: 0.4 },
+  btnText:     { color: '#fff', fontSize: 17, fontWeight: '700' },
+  skipBtn:     { paddingVertical: 12, alignItems: 'center' },
+  skipBtnText: { color: '#888', fontSize: 15 },
+});

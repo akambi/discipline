@@ -20,7 +20,7 @@ const { LireSignauxIntentHandler }                                              
 const { AnnoncerSignalRougeIntentHandler }                                                      = require('./intents/AnnoncerSignalRougeIntent');
 const { CheckSignalRougeIntentHandler, CheckSignalRougeOuiHandler, CheckSignalRougeNonHandler } = require('./intents/CheckSignalRougeIntent');
 const { BilanSoirIntentHandler, BilanSoirOuiHandler, BilanSoirNonHandler, BilanSoirRepriseHandler, demarrerBilanSoir } = require('./intents/BilanSoirIntent');
-const { getLocalDate, getHeureLocale }                                                          = require('./utils');
+const { getLocalDate, getHeureLocale, DISCIPLINE_USER_ID }                                     = require('./utils');
 
 // ──────────────────────────────────────────────
 //  ⚙️  CONFIG
@@ -474,7 +474,7 @@ async function fetchPrenom(apiEndpoint, token) {
 //  HANDLER SIGNAL ROUGE (6h)
 // ──────────────────────────────────────────────
 async function handleSignalRouge(h) {
-  const userId = 'akambi'; // temporaire
+  const userId = DISCIPLINE_USER_ID;
   const today  = getLocalDate(-4);
 
   try {
@@ -507,7 +507,7 @@ async function handleSignalRouge(h) {
 //  HANDLER MES SIGNAUX (21h)
 // ──────────────────────────────────────────────
 async function handleMesSignaux(h) {
-  const userId = 'akambi'; // temporaire
+  const userId = DISCIPLINE_USER_ID;
   const today  = getLocalDate(-4);
 
   try {
@@ -543,7 +543,7 @@ async function handleMesSignaux(h) {
 
 // ── Handler Check Matin (9h30) ───────────────────────────────────────────────
 async function handleCheckMatin(h) {
-  const userId = 'akambi'; // temporaire
+  const userId = DISCIPLINE_USER_ID;
   const today  = getLocalDate(-4);
 
   try {
@@ -588,7 +588,7 @@ async function handleCheckMatin(h) {
 // ── Handler Bilan du Soir (18h00) ────────────────────────────────────────────
 async function handleBilanSoir(h) {
   try {
-    return await demarrerBilanSoir(h, 'akambi');
+    return await demarrerBilanSoir(h, DISCIPLINE_USER_ID);
   } catch (e) {
     console.error('handleBilanSoir error:', e);
     return h.responseBuilder
@@ -599,7 +599,7 @@ async function handleBilanSoir(h) {
 
 // ── Handler Recalculer (à la demande) ────────────────────────────────────────
 async function handleRecalculer(h) {
-  const userId = 'akambi';
+  const userId = DISCIPLINE_USER_ID;
 
   try {
     const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');

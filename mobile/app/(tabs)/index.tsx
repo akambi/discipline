@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, TextInput,
   ScrollView, ActivityIndicator, Alert, Platform,
+  KeyboardAvoidingView, TouchableWithoutFeedback, Keyboard,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -73,104 +74,124 @@ export default function CaptureScreen() {
   if (screen === 'confirm') {
     return (
       <SafeAreaView style={styles.container}>
-        <Text style={styles.header}>Confirmer la tâche</Text>
+        <KeyboardAvoidingView
+          style={styles.flexFull}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+            <View style={styles.content}>
+              <Text style={styles.header}>Confirmer la tâche</Text>
 
-        {result ? (
-          <View style={styles.resultBox}>
-            <Text style={styles.resultTitle}>✅ Tâche sauvegardée</Text>
-            <View style={styles.badges}>
-              <Text style={styles.badge}>{result.category}</Text>
-              {result.profilLie && <Text style={[styles.badge, styles.badgeProfil]}>{result.profilLie}</Text>}
+              {result ? (
+                <View style={styles.resultBox}>
+                  <Text style={styles.resultTitle}>✅ Tâche sauvegardée</Text>
+                  <View style={styles.badges}>
+                    <Text style={styles.badge}>{result.category}</Text>
+                    {result.profilLie && <Text style={[styles.badge, styles.badgeProfil]}>{result.profilLie}</Text>}
+                  </View>
+                  <TouchableOpacity style={styles.btn} onPress={handleReset}>
+                    <Text style={styles.btnText}>Capturer une autre tâche</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  <TextInput
+                    style={styles.editInput}
+                    value={editedText}
+                    onChangeText={setEditedText}
+                    multiline
+                    autoFocus
+                    placeholder="Modifie le texte si nécessaire…"
+                    placeholderTextColor="#666"
+                  />
+                  <View style={styles.row}>
+                    <TouchableOpacity style={[styles.btn, styles.btnSecondary]} onPress={handleReset}>
+                      <Text style={[styles.btnText, { color: '#aaa' }]}>Recommencer</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.btn, !editedText.trim() && styles.btnDisabled]}
+                      onPress={handleConfirm}
+                      disabled={!editedText.trim() || loading}
+                    >
+                      {loading
+                        ? <ActivityIndicator color="#fff" />
+                        : <Text style={styles.btnText}>Envoyer</Text>
+                      }
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
             </View>
-            <TouchableOpacity style={styles.btn} onPress={handleReset}>
-              <Text style={styles.btnText}>Capturer une autre tâche</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <>
-            <TextInput
-              style={styles.editInput}
-              value={editedText}
-              onChangeText={setEditedText}
-              multiline
-              autoFocus
-              placeholder="Modifie le texte si nécessaire…"
-              placeholderTextColor="#666"
-            />
-            <View style={styles.row}>
-              <TouchableOpacity style={[styles.btn, styles.btnSecondary]} onPress={handleReset}>
-                <Text style={[styles.btnText, { color: '#aaa' }]}>Recommencer</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.btn, !editedText.trim() && styles.btnDisabled]}
-                onPress={handleConfirm}
-                disabled={!editedText.trim() || loading}
-              >
-                {loading
-                  ? <ActivityIndicator color="#fff" />
-                  : <Text style={styles.btnText}>Envoyer</Text>
-                }
-              </TouchableOpacity>
-            </View>
-          </>
-        )}
+          </TouchableWithoutFeedback>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.header}>Capturer une tâche</Text>
-      <Text style={styles.subtitle}>Appuie sur le micro et dicte ta tâche</Text>
-
-      <TouchableOpacity
-        style={[styles.micBtn, listening && styles.micBtnActive]}
-        onPress={listening ? stopListening : startListening}
-        activeOpacity={0.8}
+      <KeyboardAvoidingView
+        style={styles.flexFull}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Text style={styles.micIcon}>{listening ? '⏹' : '🎙'}</Text>
-      </TouchableOpacity>
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+          <View style={styles.content}>
+            <Text style={styles.header}>Capturer une tâche</Text>
+            <Text style={styles.subtitle}>Appuie sur le micro et dicte ta tâche</Text>
 
-      {listening && (
-        <Text style={styles.listeningLabel}>Écoute en cours…</Text>
-      )}
+            <TouchableOpacity
+              style={[styles.micBtn, listening && styles.micBtnActive]}
+              onPress={listening ? stopListening : startListening}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.micIcon}>{listening ? '⏹' : '🎙'}</Text>
+            </TouchableOpacity>
 
-      {listening ? (
-        transcript ? (
-          <ScrollView style={styles.transcriptBox} contentContainerStyle={{ padding: 16 }}>
-            <Text style={styles.transcriptText}>{transcript}</Text>
-          </ScrollView>
-        ) : (
-          <Text style={styles.hint}>Parle maintenant…</Text>
-        )
-      ) : (
-        !transcript && <Text style={styles.hint}>Ou tape ta tâche directement :</Text>
-      )}
+            {listening && (
+              <Text style={styles.listeningLabel}>Écoute en cours…</Text>
+            )}
 
-      {!listening && (
-        <TextInput
-          style={styles.typeInput}
-          placeholder="Taper une tâche manuellement…"
-          placeholderTextColor="#666"
-          value={transcript}
-          onChangeText={t => { setTranscript(t); setEditedText(t); }}
-          multiline
-          returnKeyType="done"
-          onSubmitEditing={() => transcript && setScreen('confirm')}
-        />
-      )}
+            {listening ? (
+              transcript ? (
+                <ScrollView style={styles.transcriptBox} contentContainerStyle={{ padding: 16 }}>
+                  <Text style={styles.transcriptText}>{transcript}</Text>
+                </ScrollView>
+              ) : (
+                <Text style={styles.hint}>Parle maintenant…</Text>
+              )
+            ) : (
+              !transcript && <Text style={styles.hint}>Ou tape ta tâche directement :</Text>
+            )}
 
-      {!listening && transcript ? (
-        <TouchableOpacity style={styles.btn} onPress={() => { setEditedText(transcript); setScreen('confirm'); }}>
-          <Text style={styles.btnText}>Continuer →</Text>
-        </TouchableOpacity>
-      ) : null}
+            {!listening && (
+              <TextInput
+                style={styles.typeInput}
+                placeholder="Taper une tâche manuellement…"
+                placeholderTextColor="#666"
+                value={transcript}
+                onChangeText={t => { setTranscript(t); setEditedText(t); }}
+                multiline
+                returnKeyType="done"
+                onSubmitEditing={() => transcript && setScreen('confirm')}
+              />
+            )}
+
+            {!listening && transcript ? (
+              <TouchableOpacity style={styles.btn} onPress={() => { setEditedText(transcript); setScreen('confirm'); }}>
+                <Text style={styles.btnText}>Continuer →</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container:   { flex: 1, backgroundColor: '#1a1a2e', padding: 24, alignItems: 'center' },
+  container:   { flex: 1, backgroundColor: '#1a1a2e' },
+  flexFull:    { flex: 1 },
+  content:     { flex: 1, width: '100%', padding: 24, alignItems: 'center' },
   header:      { fontSize: 26, fontWeight: '700', color: '#fff', marginBottom: 8, alignSelf: 'flex-start' },
   subtitle:    { fontSize: 15, color: '#888', marginBottom: 48, alignSelf: 'flex-start' },
   micBtn: {

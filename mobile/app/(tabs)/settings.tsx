@@ -1,23 +1,41 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../lib/auth';
-import { registerPushToken } from '../../lib/api';
+import { registerPushToken, fetchProfils, setProfilActif, Profil } from '../../lib/api';
 
 export default function SettingsScreen() {
   const { user, signOut } = useAuth();
   const [notifEnabled,  setNotifEnabled]  = useState(false);
   const [notifLoading,  setNotifLoading]  = useState(false);
+  const [profils,       setProfils]       = useState<Profil[]>([]);
+  const [profilsLoading, setProfilsLoading] = useState<string | null>(null);
 
   useEffect(() => {
     Notifications.getPermissionsAsync().then(({ status }) => {
       setNotifEnabled(status === 'granted');
     });
   }, []);
+
+  useFocusEffect(useCallback(() => {
+    fetchProfils().then(res => setProfils(res.profils)).catch(() => {});
+  }, []));
+
+  async function toggleProfilActif(profil: Profil, value: boolean) {
+    setProfilsLoading(profil.profilId);
+    try {
+      await setProfilActif(profil.profilId, value);
+      setProfils(prev => prev.map(p => p.profilId === profil.profilId ? { ...p, actif: value } : p));
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    } finally {
+      setProfilsLoading(null);
+    }
+  }
 
   async function toggleNotifications(value: boolean) {
     setNotifLoading(true);
@@ -79,6 +97,32 @@ export default function SettingsScreen() {
             <Text style={styles.label}>Fuseau horaire</Text>
             <Text style={styles.value}>{user?.timezone ?? '—'}</Text>
           </View>
+        </View>
+
+        {/* Objectifs */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Objectifs</Text>
+          {profils.length === 0 ? (
+            <View style={styles.row}>
+              <Text style={styles.hint}>Aucun objectif — capture des tâches pour en créer un plus tard.</Text>
+            </View>
+          ) : (
+            profils.map(profil => (
+              <View style={styles.row} key={profil.profilId}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>{profil.nom || profil.objectifEmotionnel || profil.profilId}</Text>
+                  <Text style={styles.hint}>{profil.actif ? 'Actif' : 'Inactif'}</Text>
+                </View>
+                <Switch
+                  value={profil.actif}
+                  onValueChange={v => toggleProfilActif(profil, v)}
+                  disabled={profilsLoading === profil.profilId}
+                  trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
+                  thumbColor="#fff"
+                />
+              </View>
+            ))
+          )}
         </View>
 
         {/* Notifications */}

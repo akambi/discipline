@@ -1,6 +1,7 @@
 const Alexa  = require('ask-sdk-core');
 const { DynamoDBClient }             = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, GetCommand } = require('@aws-sdk/lib-dynamodb');
+const { DISCIPLINE_USER_ID } = require('../utils');
 
 const REGION          = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_SIGNAUX   = process.env.TABLE_SIGNAUX   || 'discipline_signaux_soir';
@@ -22,7 +23,7 @@ const CheckSignalRougeIntentHandler = {
   },
 
   async handle(h) {
-    const userId = 'akambi'; // temporaire pour test
+    const userId = DISCIPLINE_USER_ID;
     const today  = getLocalDate();
 
     try {
@@ -94,7 +95,7 @@ const CheckSignalRougeNonHandler = {
   },
 
   async handle(h) {
-    const userId = 'akambi'; // temporaire pour test
+    const userId = DISCIPLINE_USER_ID;
     const sa     = h.attributesManager.getSessionAttributes();
     const { profilLie } = sa.checkSignalRouge;
     sa.checkSignalRouge = null;

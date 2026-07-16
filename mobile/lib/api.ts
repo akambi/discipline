@@ -135,3 +135,42 @@ export async function registerPushToken(expoPushToken: string, timezone: string)
   return data;
 }
 
+// ─── Profils ──────────────────────────────────────────────────────────────────
+
+export interface Profil {
+  userId: string;
+  profilId: string;
+  nom?: string;
+  objectifEmotionnel?: string;
+  actif: boolean;
+  priorite: number;
+  nonNegociables: string[];
+}
+
+export async function fetchProfils() {
+  const res  = await apiFetch('/profils');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement objectifs');
+  return data as { profils: Profil[] };
+}
+
+export async function createProfils(profils: { nom: string }[]) {
+  const res  = await apiFetch('/profils', {
+    method: 'POST',
+    body:   JSON.stringify({ profils }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur création des objectifs');
+  return data as { success: boolean; profils: Profil[] };
+}
+
+export async function setProfilActif(profilId: string, actif: boolean) {
+  const res  = await apiFetch(`/profils/${profilId}`, {
+    method: 'PATCH',
+    body:   JSON.stringify({ actif }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour objectif');
+  return data;
+}
+

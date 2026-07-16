@@ -1,6 +1,7 @@
 const Alexa = require('ask-sdk-core');
 const { DynamoDBClient }                                                              = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, GetCommand, UpdateCommand }                           = require('@aws-sdk/lib-dynamodb');
+const { DISCIPLINE_USER_ID }                                                          = require('../utils');
 
 const REGION          = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_SIGNAUX   = process.env.TABLE_SIGNAUX   || 'discipline_signaux_soir';
@@ -113,7 +114,7 @@ const BilanSoirIntentHandler = {
   },
   async handle(h) {
     console.log('[BilanSoir] BilanSoirIntentHandler fired');
-    return demarrerBilanSoir(h, 'akambi');
+    return demarrerBilanSoir(h, DISCIPLINE_USER_ID);
   },
 };
 
@@ -155,7 +156,7 @@ const BilanSoirRepriseHandler = {
   async handle(h) {
     const intent  = Alexa.getIntentName(h.requestEnvelope);
     const reponse = intent === 'AMAZON.YesIntent';
-    const userId  = 'akambi';
+    const userId  = DISCIPLINE_USER_ID;
 
     console.log('[BilanSoir] BilanSoirRepriseHandler fired, intent:', intent);
 

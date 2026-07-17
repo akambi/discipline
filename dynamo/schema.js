@@ -79,7 +79,24 @@ const tables = [
     ],
     BillingMode: 'PAY_PER_REQUEST',
   },
+  {
+    TableName: 'discipline_confirm_tokens',
+    KeySchema: [
+      { AttributeName: 'token', KeyType: 'HASH' },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: 'token', AttributeType: 'S' },
+    ],
+    BillingMode: 'PAY_PER_REQUEST',
+    // TTL attribute: ttl (epoch seconds) — enable via AWS console or CLI
+  },
 ];
+
+// discipline_users — nouveaux champs (schemaless, pas de migration requise) :
+//   heureNotifMatin         string "HH:mm", défaut "08:00"
+//   heureNotifSoir          string "HH:mm", défaut "21:00"
+//   heureNotifConfirmation  string "HH:mm", défaut "18:00"
+//   phoneNumber             string E.164, optionnel
 
 async function createTables() {
   const client = new DynamoDBClient({ region: REGION });

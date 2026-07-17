@@ -16,8 +16,9 @@ export default function TabsLayout() {
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener(response => {
       const data = response.notification.request.content.data as any;
-      if (data?.screen === 'priorities') router.push('/(tabs)/priorities');
-      if (data?.screen === 'tasks')      router.push('/(tabs)/tasks');
+      if (data?.screen === 'priorities')   router.push('/(tabs)/priorities');
+      if (data?.screen === 'tasks')        router.push('/(tabs)/tasks');
+      if (data?.screen === 'confirmation') router.push('/confirmation');
     });
     return () => sub.remove();
   }, []);

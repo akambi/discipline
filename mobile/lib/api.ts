@@ -174,3 +174,50 @@ export async function setProfilActif(profilId: string, actif: boolean) {
   return data;
 }
 
+// ─── User settings ────────────────────────────────────────────────────────────
+
+export interface UserProfile {
+  userId: string;
+  email: string;
+  prenom: string;
+  timezone: string;
+  heureNotifMatin: string;
+  heureNotifSoir: string;
+  heureNotifConfirmation: string;
+  phoneNumber: string | null;
+}
+
+export async function fetchMe() {
+  const res  = await apiFetch('/users/me');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement profil');
+  return data as UserProfile;
+}
+
+export async function updateMe(patch: {
+  heureNotifMatin?: string;
+  heureNotifSoir?: string;
+  heureNotifConfirmation?: string;
+  phoneNumber?: string | null;
+}) {
+  const res  = await apiFetch('/users/me', {
+    method: 'PATCH',
+    body:   JSON.stringify(patch),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour profil');
+  return data as UserProfile;
+}
+
+// ─── Priorities confirmation ───────────────────────────────────────────────────
+
+export async function confirmPriorities(complete: boolean) {
+  const res  = await apiFetch('/priorities/confirm', {
+    method: 'POST',
+    body:   JSON.stringify({ complete }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur confirmation');
+  return data as { success: boolean; date: string; complete: boolean };
+}
+

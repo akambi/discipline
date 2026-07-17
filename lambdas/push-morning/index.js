@@ -3,7 +3,8 @@
 /**
  * push-morning-signals
  * EventBridge: every 15 minutes
- * Sends "3 priorités du jour" push to users whose local time is ~08:00.
+ * Sends "3 priorités du jour" push to each user whose local time matches
+ * their personal heureNotifMatin setting (default 08:00).
  */
 
 const { DynamoDBClient }                                             = require('@aws-sdk/client-dynamodb');
@@ -14,15 +15,45 @@ const REGION        = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_USERS   = process.env.TABLE_USERS     || 'discipline_users';
 const TABLE_SIGNAUX = process.env.TABLE_SIGNAUX   || 'discipline_signaux_soir';
 
+const DEFAULT_HEURE_NOTIF_MATIN = '08:00';
+const WINDOW_TOLERANCE_MINUTES  = 7; // matches half of the rate(15 minutes) EventBridge cadence
+
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 
-function getLocalHour(timezone) {
+function getLocalHHMM(timezone) {
   try {
-    const formatter = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', hour12: false });
-    return parseInt(formatter.format(new Date()), 10);
+    const formatter = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false });
+    return formatter.format(new Date()); // "HH:mm"
   } catch {
-    return -1;
+    return null;
   }
+}
+
+function toMinutes(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+// True when `nowHHMM` falls within `toleranceMinutes` of `targetHHMM`, wrapping around midnight.
+function isWithinWindow(nowHHMM, targetHHMM, toleranceMinutes = WINDOW_TOLERANCE_MINUTES) {
+  if (!nowHHMM || !targetHHMM) return false;
+  const diff = Math.abs(toMinutes(nowHHMM) - toMinutes(targetHHMM));
+  return Math.min(diff, 1440 - diff) <= toleranceMinutes;
+}
+
+const MAX_LINE_LENGTH = 60;
+const MAX_BODY_LENGTH = 178; // safe margin for lock-screen push previews
+
+function truncate(str, maxLength) {
+  return str.length > maxLength ? `${str.slice(0, maxLength - 1)}…` : str;
+}
+
+function formatSignauxSummary(signaux) {
+  const summary = signaux
+    .slice(0, 3)
+    .map((s, i) => `${i + 1}. ${truncate(s.content, MAX_LINE_LENGTH)}`)
+    .join('\n');
+  return truncate(summary, MAX_BODY_LENGTH);
 }
 
 function getLocalDateString(timezone) {
@@ -46,11 +77,10 @@ exports.handler = async () => {
   const today    = new Date().toISOString().slice(0, 10);
 
   for (const user of users) {
-    const tz        = user.timezone || 'America/Montreal';
-    const localHour = getLocalHour(tz);
+    const tz              = user.timezone || 'America/Montreal';
+    const heureNotifMatin = user.heureNotifMatin || DEFAULT_HEURE_NOTIF_MATIN;
 
-    // Target window: 8h00 (the EventBridge fires every 15 min, so we get one hit per hour range)
-    if (localHour !== 8) continue;
+    if (!isWithinWindow(getLocalHHMM(tz), heureNotifMatin)) continue;
 
     // Skip if already sent today
     if (user.morningPushDate === getLocalDateString(tz)) continue;
@@ -64,15 +94,10 @@ exports.handler = async () => {
     const signaux = sigRes.Item?.signaux || [];
     if (signaux.length === 0) continue;
 
-    const summary = signaux
-      .slice(0, 3)
-      .map((s, i) => `${i + 1}. ${s.content}`)
-      .join('\n');
-
     messages.push({
       to:    user.expoPushToken,
       title: 'Tes 3 priorités du jour',
-      body:  summary,
+      body:  formatSignauxSummary(signaux),
       data:  { screen: 'priorities' },
     });
 

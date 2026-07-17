@@ -1,12 +1,28 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, Alert,
+  View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, TextInput, Alert, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../lib/auth';
-import { registerPushToken, fetchProfils, setProfilActif, Profil } from '../../lib/api';
+import { registerPushToken, fetchProfils, setProfilActif, Profil, fetchMe, updateMe } from '../../lib/api';
+
+const E164_RE = /^\+[1-9]\d{7,14}$/;
+
+function hhmmToDate(hhmm: string): Date {
+  const [h, m] = hhmm.split(':').map(Number);
+  const d = new Date();
+  d.setHours(h || 0, m || 0, 0, 0);
+  return d;
+}
+
+function dateToHHMM(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+type NotifTimeKey = 'heureNotifMatin' | 'heureNotifSoir' | 'heureNotifConfirmation';
 
 export default function SettingsScreen() {
   const { user, signOut } = useAuth();
@@ -14,6 +30,13 @@ export default function SettingsScreen() {
   const [notifLoading,  setNotifLoading]  = useState(false);
   const [profils,       setProfils]       = useState<Profil[]>([]);
   const [profilsLoading, setProfilsLoading] = useState<string | null>(null);
+
+  const [heureNotifMatin,        setHeureNotifMatin]        = useState('08:00');
+  const [heureNotifSoir,         setHeureNotifSoir]         = useState('21:00');
+  const [heureNotifConfirmation, setHeureNotifConfirmation] = useState('18:00');
+  const [phoneNumber,            setPhoneNumber]            = useState('');
+  const [openPicker,             setOpenPicker]             = useState<NotifTimeKey | null>(null);
+  const [savingSchedule,         setSavingSchedule]         = useState(false);
 
   useEffect(() => {
     Notifications.getPermissionsAsync().then(({ status }) => {
@@ -23,7 +46,43 @@ export default function SettingsScreen() {
 
   useFocusEffect(useCallback(() => {
     fetchProfils().then(res => setProfils(res.profils)).catch(() => {});
+    fetchMe().then(me => {
+      setHeureNotifMatin(me.heureNotifMatin);
+      setHeureNotifSoir(me.heureNotifSoir);
+      setHeureNotifConfirmation(me.heureNotifConfirmation);
+      setPhoneNumber(me.phoneNumber ?? '');
+    }).catch(() => {});
   }, []));
+
+  function onPickTime(key: NotifTimeKey, event: any, date?: Date) {
+    if (Platform.OS === 'android') setOpenPicker(null);
+    if (!date) return;
+    const hhmm = dateToHHMM(date);
+    if (key === 'heureNotifMatin')        setHeureNotifMatin(hhmm);
+    if (key === 'heureNotifSoir')         setHeureNotifSoir(hhmm);
+    if (key === 'heureNotifConfirmation') setHeureNotifConfirmation(hhmm);
+  }
+
+  async function saveSchedule() {
+    if (phoneNumber && !E164_RE.test(phoneNumber)) {
+      Alert.alert('Numéro invalide', 'Format attendu : +15145551234 (E.164)');
+      return;
+    }
+    setSavingSchedule(true);
+    try {
+      await updateMe({
+        heureNotifMatin,
+        heureNotifSoir,
+        heureNotifConfirmation,
+        phoneNumber: phoneNumber || null,
+      });
+      Alert.alert('Enregistré', 'Tes horaires de notification ont été mis à jour.');
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    } finally {
+      setSavingSchedule(false);
+    }
+  }
 
   async function toggleProfilActif(profil: Profil, value: boolean) {
     setProfilsLoading(profil.profilId);
@@ -131,7 +190,7 @@ export default function SettingsScreen() {
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>Push activées</Text>
-              <Text style={styles.hint}>Matin : 3 priorités — Soir : bilan</Text>
+              <Text style={styles.hint}>Matin : priorités — Soir : lendemain — 18h : confirmation</Text>
             </View>
             <Switch
               value={notifEnabled}
@@ -141,6 +200,69 @@ export default function SettingsScreen() {
               thumbColor="#fff"
             />
           </View>
+
+          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureNotifMatin' ? null : 'heureNotifMatin')}>
+            <Text style={styles.label}>Rappel du matin</Text>
+            <Text style={styles.value}>{heureNotifMatin}</Text>
+          </TouchableOpacity>
+          {openPicker === 'heureNotifMatin' && (
+            <DateTimePicker
+              value={hhmmToDate(heureNotifMatin)}
+              mode="time"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={(e, d) => onPickTime('heureNotifMatin', e, d)}
+            />
+          )}
+
+          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureNotifSoir' ? null : 'heureNotifSoir')}>
+            <Text style={styles.label}>Annonce du soir</Text>
+            <Text style={styles.value}>{heureNotifSoir}</Text>
+          </TouchableOpacity>
+          {openPicker === 'heureNotifSoir' && (
+            <DateTimePicker
+              value={hhmmToDate(heureNotifSoir)}
+              mode="time"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={(e, d) => onPickTime('heureNotifSoir', e, d)}
+            />
+          )}
+
+          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureNotifConfirmation' ? null : 'heureNotifConfirmation')}>
+            <Text style={styles.label}>Confirmation de fin de journée</Text>
+            <Text style={styles.value}>{heureNotifConfirmation}</Text>
+          </TouchableOpacity>
+          {openPicker === 'heureNotifConfirmation' && (
+            <DateTimePicker
+              value={hhmmToDate(heureNotifConfirmation)}
+              mode="time"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={(e, d) => onPickTime('heureNotifConfirmation', e, d)}
+            />
+          )}
+
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Téléphone (optionnel)</Text>
+              <Text style={styles.hint}>Si renseigné, la confirmation du soir arrive par SMS plutôt que par notification.</Text>
+              <TextInput
+                style={styles.input}
+                value={phoneNumber}
+                onChangeText={setPhoneNumber}
+                placeholder="+15145551234"
+                placeholderTextColor="#555"
+                keyboardType="phone-pad"
+                autoCapitalize="none"
+              />
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.saveBtn, savingSchedule && styles.saveBtnDisabled]}
+            onPress={saveSchedule}
+            disabled={savingSchedule}
+          >
+            <Text style={styles.saveBtnText}>{savingSchedule ? 'Enregistrement…' : 'Enregistrer'}</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Info */}
@@ -194,4 +316,14 @@ const styles = StyleSheet.create({
     alignItems: 'center', marginTop: 8,
   },
   signOutText: { color: '#f87171', fontSize: 17, fontWeight: '700' },
+  input: {
+    backgroundColor: '#1a1a2e', borderRadius: 10, borderWidth: 1, borderColor: '#2d2d4e',
+    color: '#fff', fontSize: 16, paddingHorizontal: 12, paddingVertical: 10, marginTop: 10,
+  },
+  saveBtn: {
+    backgroundColor: '#6c63ff', borderRadius: 12, padding: 16,
+    alignItems: 'center', margin: 16, marginTop: 4,
+  },
+  saveBtnDisabled: { opacity: 0.5 },
+  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
 });

@@ -43,6 +43,13 @@ function getTodayDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const E164_RE = /^\+[1-9]\d{7,14}$/;
+
+const DEFAULT_HEURE_NOTIF_MATIN         = '08:00';
+const DEFAULT_HEURE_NOTIF_SOIR          = '21:00';
+const DEFAULT_HEURE_NOTIF_CONFIRMATION  = '18:00';
+
 // ─── GET /tasks ───────────────────────────────────────────────────────────────
 
 async function handleGetTasks(event, userId) {
@@ -183,10 +190,12 @@ async function handlePushRegister(event, userId) {
   if (!expoPushToken) return respond(400, { error: 'expoPushToken requis' });
 
   const updateExpr   = ['SET expoPushToken = :pt'];
+  const exprNames    = {};
   const exprValues   = { ':pt': expoPushToken };
 
   if (timezone) {
-    updateExpr.push('timezone = :tz');
+    updateExpr.push('#tz = :tz');
+    exprNames['#tz'] = 'timezone';
     exprValues[':tz'] = timezone;
   }
 
@@ -194,10 +203,116 @@ async function handlePushRegister(event, userId) {
     TableName: TABLE_USERS,
     Key: { userId },
     UpdateExpression: updateExpr.join(', '),
+    ExpressionAttributeNames: exprNames,
     ExpressionAttributeValues: exprValues,
   }));
 
   return respond(200, { success: true });
+}
+
+// ─── GET /users/me ─────────────────────────────────────────────────────────────
+
+async function handleGetMe(userId) {
+  const res = await ddb.send(new GetCommand({
+    TableName: TABLE_USERS,
+    Key: { userId },
+  }));
+
+  if (!res.Item) return respond(404, { error: 'Utilisateur introuvable' });
+
+  const user = res.Item;
+  return respond(200, {
+    userId:                 user.userId,
+    email:                  user.email,
+    prenom:                 user.prenom,
+    timezone:               user.timezone,
+    heureNotifMatin:        user.heureNotifMatin        || DEFAULT_HEURE_NOTIF_MATIN,
+    heureNotifSoir:         user.heureNotifSoir         || DEFAULT_HEURE_NOTIF_SOIR,
+    heureNotifConfirmation: user.heureNotifConfirmation || DEFAULT_HEURE_NOTIF_CONFIRMATION,
+    phoneNumber:            user.phoneNumber            || null,
+  });
+}
+
+// ─── PATCH /users/me ────────────────────────────────────────────────────────────
+
+async function handlePatchMe(event, userId) {
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+
+  const { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, phoneNumber } = body;
+
+  for (const [key, val] of Object.entries({ heureNotifMatin, heureNotifSoir, heureNotifConfirmation })) {
+    if (val !== undefined && !HHMM_RE.test(val)) {
+      return respond(400, { error: `${key} doit être au format "HH:mm"` });
+    }
+  }
+  if (phoneNumber !== undefined && phoneNumber !== null && !E164_RE.test(phoneNumber)) {
+    return respond(400, { error: 'phoneNumber doit être au format E.164 (ex: +15145551234)' });
+  }
+
+  const fields = { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, phoneNumber };
+  const setExpr = [];
+  const exprValues = {};
+
+  for (const [key, val] of Object.entries(fields)) {
+    if (val === undefined) continue;
+    setExpr.push(`${key} = :${key}`);
+    exprValues[`:${key}`] = val;
+  }
+
+  if (setExpr.length === 0) {
+    return respond(400, { error: 'Aucun champ à mettre à jour' });
+  }
+
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE_USERS,
+    Key: { userId },
+    UpdateExpression: `SET ${setExpr.join(', ')}`,
+    ExpressionAttributeValues: exprValues,
+  }));
+
+  return handleGetMe(userId);
+}
+
+// ─── POST /priorities/confirm ───────────────────────────────────────────────────
+
+async function handleConfirmPriorities(event, userId) {
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+
+  const { complete } = body;
+  if (typeof complete !== 'boolean') {
+    return respond(400, { error: 'complete (booléen) requis' });
+  }
+
+  // Same date basis as GET /priorities/today (getTodayDate), so the
+  // confirmation is written on the exact signaux item the user just saw.
+  const date = getTodayDate();
+
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_SIGNAUX,
+      Key: { userId, date },
+      ConditionExpression: 'attribute_exists(userId)',
+      UpdateExpression: 'SET confirmationRecue = :c, confirmationDate = :d',
+      ExpressionAttributeValues: { ':c': complete, ':d': new Date().toISOString() },
+    }));
+  } catch (e) {
+    if (e.name === 'ConditionalCheckFailedException') {
+      return respond(404, { error: 'Aucune priorité à confirmer pour aujourd\'hui' });
+    }
+    throw e;
+  }
+
+  return respond(200, { success: true, date, complete });
 }
 
 // ─── Profils ──────────────────────────────────────────────────────────────────
@@ -340,6 +455,9 @@ exports.handler = async (event) => {
   if (method === 'GET'  && path.endsWith('/profils'))                return handleGetProfils(userId);
   if (method === 'POST' && path.endsWith('/profils'))                return handleCreateProfils(event, userId);
   if (method === 'PATCH' && path.match(/\/profils\/[^/]+$/))         return handlePatchProfil(event, userId);
+  if (method === 'GET'  && path.endsWith('/users/me'))               return handleGetMe(userId);
+  if (method === 'PATCH' && path.endsWith('/users/me'))              return handlePatchMe(event, userId);
+  if (method === 'POST' && path.endsWith('/priorities/confirm'))     return handleConfirmPriorities(event, userId);
 
   return respond(404, { error: 'Route non trouvée' });
 };

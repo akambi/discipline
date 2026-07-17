@@ -15,7 +15,9 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.akambi.pilotage",
-      "associatedDomains": ["applinks:pilotage.akambi.com"],
+      "associatedDomains": [
+        "applinks:pilotage.akambi.com"
+      ],
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "Pilotage utilise la reconnaissance vocale pour capturer vos tâches.",
         "NSMicrophoneUsageDescription": "Pilotage utilise le micro pour la dictée vocale.",
@@ -48,7 +50,8 @@
           "microphonePermission": "Pilotage utilise le micro pour la dictée vocale.",
           "speechRecognitionPermission": "Pilotage utilise la reconnaissance vocale pour capturer vos tâches."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true

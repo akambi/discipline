@@ -1,12 +1,18 @@
 const { DynamoDBClient }                                                    = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand, QueryCommand, PutCommand }      = require('@aws-sdk/lib-dynamodb');
+const { v4: uuidv4 }                                                         = require('uuid');
 const { computeSignaux }                                                      = require('./computeSignaux');
+// Same code as lambdas/api/generateSuggestions.js — duplicated on purpose,
+// each Lambda is deployed as an independent zip (see expo-push.js for the
+// same pattern between push-morning/push-evening).
+const { generateSuggestions }                                                = require('./generateSuggestions');
 
-const REGION         = process.env.DYNAMODB_REGION || 'us-east-1';
-const TABLE_PROFILS  = process.env.TABLE_PROFILS   || 'discipline_profils';
-const TABLE_TASKS    = process.env.TABLE_TASKS     || 'discipline_tasks';
-const TABLE_SIGNAUX  = process.env.TABLE_SIGNAUX   || 'discipline_signaux_soir';
-const TABLE_USERS    = process.env.TABLE_USERS     || 'discipline_users';
+const REGION            = process.env.DYNAMODB_REGION || 'us-east-1';
+const TABLE_PROFILS     = process.env.TABLE_PROFILS   || 'discipline_profils';
+const TABLE_TASKS       = process.env.TABLE_TASKS     || 'discipline_tasks';
+const TABLE_SIGNAUX     = process.env.TABLE_SIGNAUX   || 'discipline_signaux_soir';
+const TABLE_USERS       = process.env.TABLE_USERS     || 'discipline_users';
+const TABLE_SUGGESTIONS = process.env.TABLE_SUGGESTIONS || 'discipline_task_suggestions';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 
@@ -21,8 +27,8 @@ async function getActiveTasks(userId) {
     TableName: TABLE_TASKS,
     KeyConditionExpression: 'userId = :uid',
     FilterExpression: '#s = :active OR reconduire = :true',
-    ExpressionAttributeNames: { '#s': 'status' },
-    ExpressionAttributeValues: { ':uid': userId, ':active': 'active', ':true': true },
+    ExpressionAttributeNames: { '#s': 'statut' },
+    ExpressionAttributeValues: { ':uid': userId, ':active': 'en_cours', ':true': true },
   }));
   return res.Items || [];
 }
@@ -37,11 +43,61 @@ async function getProfilsActifs(userId) {
   return (res.Items || []).sort((a, b) => a.priorite - b.priorite);
 }
 
+async function getPendingSuggestionProfilIds(userId) {
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_SUGGESTIONS,
+    KeyConditionExpression: 'userId = :uid',
+    FilterExpression: '#s = :pending',
+    ExpressionAttributeNames: { '#s': 'statut' },
+    ExpressionAttributeValues: { ':uid': userId, ':pending': 'pending' },
+  }));
+  return new Set((res.Items || []).map(s => s.profilId));
+}
+
+// For each active profil with no active task and no pending suggestion
+// already awaiting the user's response, generate fresh suggestions. Runs
+// before the "nothing to prioritize" early-return below so it still fires
+// when a profil's tasks were all just completed (tasks.length === 0).
+async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
+  if (profils.length === 0) return;
+
+  const pendingProfilIds = await getPendingSuggestionProfilIds(userId);
+
+  for (const profil of profils) {
+    const hasActiveTask = tasks.some(t => t.profilLie === profil.profilId);
+    if (hasActiveTask || pendingProfilIds.has(profil.profilId)) continue;
+
+    try {
+      const suggestions = await generateSuggestions(profil);
+      const now = new Date().toISOString();
+      for (const s of suggestions) {
+        await ddb.send(new PutCommand({
+          TableName: TABLE_SUGGESTIONS,
+          Item: {
+            userId,
+            suggestionId: uuidv4(),
+            profilId:     profil.profilId,
+            content:      s.content,
+            category:     s.category || 'personnel',
+            createdAt:    now,
+            statut:       'pending',
+          },
+        }));
+      }
+      console.log(`Suggestions générées pour ${userId} / profil ${profil.profilId}: ${suggestions.length}`);
+    } catch (e) {
+      console.error(`Erreur génération suggestions pour ${userId} / profil ${profil.profilId}:`, e);
+    }
+  }
+}
+
 async function processUser(userId, timezoneOffset = 0) {
   const [tasks, profils] = await Promise.all([
     getActiveTasks(userId),
     getProfilsActifs(userId),
   ]);
+
+  await ensureSuggestionsForEmptyProfils(userId, profils, tasks);
 
   if (tasks.length === 0 || profils.length === 0) {
     console.log(`Skipping ${userId}: ${tasks.length} tasks, ${profils.length} profils`);

@@ -4,14 +4,20 @@ const jwt = require('jsonwebtoken');
 const { DynamoDBClient }                                              = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, QueryCommand, GetCommand, UpdateCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 const { LambdaClient, InvokeCommand }                                 = require('@aws-sdk/client-lambda');
+const { v4: uuidv4 }                                                  = require('uuid');
+// Same code as lambdas/pilotage-soir/generateSuggestions.js — duplicated
+// on purpose, each Lambda is deployed as an independent zip (see expo-push.js
+// for the same pattern between push-morning/push-evening).
+const { generateSuggestions }                                         = require('./generateSuggestions');
 
-const REGION           = process.env.DYNAMODB_REGION       || 'us-east-1';
-const TABLE_TASKS      = process.env.TABLE_TASKS           || 'discipline_tasks';
-const TABLE_SIGNAUX    = process.env.TABLE_SIGNAUX         || 'discipline_signaux_soir';
-const TABLE_USERS      = process.env.TABLE_USERS           || 'discipline_users';
-const TABLE_PROFILS    = process.env.TABLE_PROFILS         || 'discipline_profils';
-const JWT_SECRET       = process.env.DISCIPLINE_JWT_SECRET;
-const SOIR_LAMBDA_NAME = process.env.SOIR_LAMBDA_NAME     || 'discipline-pilotage-soir';
+const REGION            = process.env.DYNAMODB_REGION       || 'us-east-1';
+const TABLE_TASKS       = process.env.TABLE_TASKS           || 'discipline_tasks';
+const TABLE_SIGNAUX     = process.env.TABLE_SIGNAUX         || 'discipline_signaux_soir';
+const TABLE_USERS       = process.env.TABLE_USERS           || 'discipline_users';
+const TABLE_PROFILS     = process.env.TABLE_PROFILS         || 'discipline_profils';
+const TABLE_SUGGESTIONS = process.env.TABLE_SUGGESTIONS     || 'discipline_task_suggestions';
+const JWT_SECRET        = process.env.DISCIPLINE_JWT_SECRET;
+const SOIR_LAMBDA_NAME  = process.env.SOIR_LAMBDA_NAME     || 'discipline-pilotage-soir';
 const MAX_PROFILS_ACTIFS = 2;
 
 const ddb    = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
@@ -433,6 +439,132 @@ async function handlePatchProfil(event, userId) {
   return respond(200, { success: true, profilId, actif });
 }
 
+// ─── Suggestions de tâches ──────────────────────────────────────────────────────
+
+// ─── POST /profils/:profilId/suggestions ───────────────────────────────────────
+
+async function handleGenerateSuggestions(event, userId) {
+  const path     = event.path || event.rawPath || '';
+  const segments = path.split('/').filter(Boolean);
+  const profilId = segments[segments.length - 2]; // .../profils/:profilId/suggestions
+  if (!profilId) return respond(400, { error: 'profilId requis' });
+
+  const profilRes = await ddb.send(new GetCommand({
+    TableName: TABLE_PROFILS,
+    Key: { userId, profilId },
+  }));
+  if (!profilRes.Item) return respond(404, { error: 'Profil introuvable' });
+
+  let suggestions;
+  try {
+    suggestions = await generateSuggestions(profilRes.Item);
+  } catch (e) {
+    console.error(`Erreur génération suggestions pour ${userId}/${profilId}:`, e);
+    return respond(500, { error: 'Erreur lors de la génération des suggestions' });
+  }
+
+  const now   = new Date().toISOString();
+  const items = suggestions.map(s => ({
+    userId,
+    suggestionId: uuidv4(),
+    profilId,
+    content:      s.content,
+    category:     s.category || 'personnel',
+    createdAt:    now,
+    statut:       'pending',
+  }));
+
+  for (const item of items) {
+    await ddb.send(new PutCommand({ TableName: TABLE_SUGGESTIONS, Item: item }));
+  }
+
+  return respond(200, { success: true, suggestions: items });
+}
+
+// ─── GET /suggestions ───────────────────────────────────────────────────────────
+
+async function handleGetSuggestions(userId) {
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_SUGGESTIONS,
+    KeyConditionExpression: 'userId = :uid',
+    FilterExpression: '#s = :pending',
+    ExpressionAttributeNames: { '#s': 'statut' },
+    ExpressionAttributeValues: { ':uid': userId, ':pending': 'pending' },
+  }));
+  return respond(200, { suggestions: res.Items || [] });
+}
+
+// ─── POST /suggestions/:suggestionId/respond ───────────────────────────────────
+
+async function handleRespondSuggestion(event, userId) {
+  const path         = event.path || event.rawPath || '';
+  const segments     = path.split('/').filter(Boolean);
+  const suggestionId = segments[segments.length - 2]; // .../suggestions/:suggestionId/respond
+  if (!suggestionId) return respond(400, { error: 'suggestionId requis' });
+
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+
+  const { accepted } = body;
+  if (typeof accepted !== 'boolean') {
+    return respond(400, { error: 'accepted (booléen) requis' });
+  }
+
+  // Keyed by (userId, suggestionId) — a suggestion belonging to another user
+  // simply won't be found under this userId's partition, so this also
+  // guards against cross-user access.
+  const getRes = await ddb.send(new GetCommand({
+    TableName: TABLE_SUGGESTIONS,
+    Key: { userId, suggestionId },
+  }));
+  const suggestion = getRes.Item;
+  if (!suggestion) return respond(404, { error: 'Suggestion introuvable' });
+
+  const newStatut = accepted ? 'accepted' : 'rejected';
+
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_SUGGESTIONS,
+      Key: { userId, suggestionId },
+      ConditionExpression: '#s = :pending',
+      UpdateExpression: 'SET #s = :newStatut',
+      ExpressionAttributeNames: { '#s': 'statut' },
+      ExpressionAttributeValues: { ':pending': 'pending', ':newStatut': newStatut },
+    }));
+  } catch (e) {
+    if (e.name === 'ConditionalCheckFailedException') {
+      return respond(409, { error: 'Suggestion déjà traitée' });
+    }
+    throw e;
+  }
+
+  let taskId = null;
+  if (accepted) {
+    taskId = uuidv4();
+    await ddb.send(new PutCommand({
+      TableName: TABLE_TASKS,
+      Item: {
+        userId,
+        taskId,
+        content:          suggestion.content,
+        category:         suggestion.category,
+        profilLie:        suggestion.profilId,
+        nonNegociableLie: null,
+        statut:           'en_cours',
+        createdAt:        new Date().toISOString(),
+        dateCompletion:   null,
+        deadline:         null,
+      },
+    }));
+  }
+
+  return respond(200, { success: true, suggestionId, statut: newStatut, taskId });
+}
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
@@ -458,6 +590,9 @@ exports.handler = async (event) => {
   if (method === 'GET'  && path.endsWith('/users/me'))               return handleGetMe(userId);
   if (method === 'PATCH' && path.endsWith('/users/me'))              return handlePatchMe(event, userId);
   if (method === 'POST' && path.endsWith('/priorities/confirm'))     return handleConfirmPriorities(event, userId);
+  if (method === 'POST' && path.match(/\/profils\/[^/]+\/suggestions$/)) return handleGenerateSuggestions(event, userId);
+  if (method === 'GET'  && path.endsWith('/suggestions'))            return handleGetSuggestions(userId);
+  if (method === 'POST' && path.match(/\/suggestions\/[^/]+\/respond$/)) return handleRespondSuggestion(event, userId);
 
   return respond(404, { error: 'Route non trouvée' });
 };

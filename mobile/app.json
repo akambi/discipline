@@ -21,6 +21,7 @@
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "Pilotage utilise la reconnaissance vocale pour capturer vos tâches.",
         "NSMicrophoneUsageDescription": "Pilotage utilise le micro pour la dictée vocale.",
+        "NSPhotoLibraryUsageDescription": "Pilotage utilise ta photothèque pour te permettre d'ajouter une image à une tâche si nécessaire.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },

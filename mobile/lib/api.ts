@@ -209,6 +209,42 @@ export async function updateMe(patch: {
   return data as UserProfile;
 }
 
+// ─── Suggestions de tâches ──────────────────────────────────────────────────────
+
+export interface Suggestion {
+  userId: string;
+  suggestionId: string;
+  profilId: string;
+  content: string;
+  category: string;
+  createdAt: string;
+  statut: 'pending' | 'accepted' | 'rejected';
+}
+
+export async function generateSuggestionsForProfil(profilId: string) {
+  const res  = await apiFetch(`/profils/${profilId}/suggestions`, { method: 'POST' });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur génération des suggestions');
+  return data as { success: boolean; suggestions: Suggestion[] };
+}
+
+export async function fetchSuggestions() {
+  const res  = await apiFetch('/suggestions');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement des suggestions');
+  return data as { suggestions: Suggestion[] };
+}
+
+export async function respondToSuggestion(suggestionId: string, accepted: boolean) {
+  const res  = await apiFetch(`/suggestions/${suggestionId}/respond`, {
+    method: 'POST',
+    body:   JSON.stringify({ accepted }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur réponse à la suggestion');
+  return data as { success: boolean; suggestionId: string; statut: string; taskId: string | null };
+}
+
 // ─── Priorities confirmation ───────────────────────────────────────────────────
 
 export async function confirmPriorities(complete: boolean) {

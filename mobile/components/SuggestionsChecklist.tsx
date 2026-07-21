@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { Suggestion, respondToSuggestion } from '../lib/api';
+
+interface Props {
+  suggestions: Suggestion[];
+  profilNoms?: Record<string, string>;
+  submitLabel?: string;
+  onDone: () => void;
+}
+
+// Shared between the onboarding suggestions step and the Priorities review
+// screen. Unchecked items are left as-is (statut stays "pending") rather than
+// force-rejected — simpler than round-tripping a reject call per item, and
+// they can still be picked up in a later review.
+export default function SuggestionsChecklist({ suggestions, profilNoms, submitLabel, onDone }: Props) {
+  const [checked, setChecked] = useState<Record<string, boolean>>(
+    () => Object.fromEntries(suggestions.map(s => [s.suggestionId, true]))
+  );
+  const [submitting, setSubmitting] = useState(false);
+
+  function toggle(id: string) {
+    setChecked(prev => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  async function handleSubmit() {
+    const selected = suggestions.filter(s => checked[s.suggestionId]);
+    if (selected.length === 0) { onDone(); return; }
+
+    setSubmitting(true);
+    try {
+      for (const s of selected) {
+        await respondToSuggestion(s.suggestionId, true);
+      }
+      onDone();
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message ?? "Impossible d'ajouter les tâches");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <View>
+      {suggestions.map(s => (
+        <TouchableOpacity
+          key={s.suggestionId}
+          style={styles.row}
+          onPress={() => toggle(s.suggestionId)}
+          disabled={submitting}
+        >
+          <View style={[styles.checkbox, checked[s.suggestionId] && styles.checkboxChecked]}>
+            {checked[s.suggestionId] && <Text style={styles.checkmark}>✓</Text>}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.content}>{s.content}</Text>
+            {profilNoms?.[s.profilId] && (
+              <Text style={styles.profil}>{profilNoms[s.profilId]}</Text>
+            )}
+          </View>
+        </TouchableOpacity>
+      ))}
+
+      <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
+        {submitting
+          ? <ActivityIndicator color="#fff" />
+          : <Text style={styles.submitText}>{submitLabel ?? 'Ajouter les tâches sélectionnées'}</Text>
+        }
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 16 },
+  checkbox: {
+    width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: '#6c63ff',
+    alignItems: 'center', justifyContent: 'center', marginTop: 2,
+  },
+  checkboxChecked: { backgroundColor: '#6c63ff' },
+  checkmark:  { color: '#fff', fontSize: 14, fontWeight: '700' },
+  content:    { color: '#fff', fontSize: 16, lineHeight: 22 },
+  profil:     { color: '#888', fontSize: 12, marginTop: 4 },
+  submitBtn: {
+    backgroundColor: '#6c63ff', borderRadius: 12, paddingVertical: 18,
+    alignItems: 'center', marginTop: 8,
+  },
+  submitText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+});

@@ -3,9 +3,12 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   ActivityIndicator, Alert, RefreshControl,
 } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { fetchPrioritiesToday, recalculatePriorities, Signal } from '../../lib/api';
+import {
+  fetchPrioritiesToday, recalculatePriorities, fetchSuggestions, fetchProfils,
+  Signal, Suggestion,
+} from '../../lib/api';
 
 const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }> = {
   critique:    { bg: '#450a0a', text: '#f87171', label: '🔴 Critique' },
@@ -20,13 +23,23 @@ export default function PrioritiesScreen() {
   const [loading,       setLoading]       = useState(true);
   const [refreshing,    setRefreshing]    = useState(false);
   const [recalculating, setRecalculating] = useState(false);
+  const [pendingSuggestions, setPendingSuggestions] = useState<Suggestion[]>([]);
+  const [profilNoms,         setProfilNoms]         = useState<Record<string, string>>({});
 
   async function load() {
     try {
-      const res = await fetchPrioritiesToday();
-      setSignaux(res.signaux);
-      setDate(res.date);
-      setEmpty(!!res.empty || res.signaux.length === 0);
+      const [prioRes, sugRes, profilRes] = await Promise.all([
+        fetchPrioritiesToday(),
+        fetchSuggestions().catch(() => ({ suggestions: [] as Suggestion[] })),
+        fetchProfils().catch(() => ({ profils: [] as Awaited<ReturnType<typeof fetchProfils>>['profils'] })),
+      ]);
+      setSignaux(prioRes.signaux);
+      setDate(prioRes.date);
+      setEmpty(!!prioRes.empty || prioRes.signaux.length === 0);
+      setPendingSuggestions(sugRes.suggestions);
+      setProfilNoms(Object.fromEntries(
+        profilRes.profils.map(p => [p.profilId, p.nom ?? p.objectifEmotionnel ?? p.profilId])
+      ));
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
     } finally {
@@ -100,6 +113,18 @@ export default function PrioritiesScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#6c63ff" />
           }
         >
+          {[...new Set(pendingSuggestions.map(s => s.profilId))].map(profilId => (
+            <TouchableOpacity
+              key={profilId}
+              style={styles.suggestionBanner}
+              onPress={() => router.push('/suggestions-review')}
+            >
+              <Text style={styles.suggestionBannerText}>
+                💡 De nouvelles idées de tâches sont disponibles pour {profilNoms[profilId] ?? profilId}
+              </Text>
+            </TouchableOpacity>
+          ))}
+
           {empty ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyIcon}>🌙</Text>
@@ -132,6 +157,11 @@ const styles = StyleSheet.create({
   },
   recalcBtnDisabled: { opacity: 0.5 },
   recalcBtnText:     { color: '#6c63ff', fontSize: 13, fontWeight: '600' },
+  suggestionBanner: {
+    backgroundColor: '#2d2450', borderRadius: 12, padding: 14, marginBottom: 14,
+    borderWidth: 1, borderColor: '#4c1d95',
+  },
+  suggestionBannerText: { color: '#c4b5fd', fontSize: 14, lineHeight: 20 },
   card: {
     borderRadius: 16, padding: 18, marginBottom: 14,
     borderWidth: 1, borderColor: '#ffffff15',

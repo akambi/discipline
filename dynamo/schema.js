@@ -90,6 +90,20 @@ const tables = [
     BillingMode: 'PAY_PER_REQUEST',
     // TTL attribute: ttl (epoch seconds) — enable via AWS console or CLI
   },
+  {
+    TableName: 'discipline_task_suggestions',
+    KeySchema: [
+      { AttributeName: 'userId',       KeyType: 'HASH' },
+      { AttributeName: 'suggestionId', KeyType: 'RANGE' },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: 'userId',       AttributeType: 'S' },
+      { AttributeName: 'suggestionId', AttributeType: 'S' },
+    ],
+    BillingMode: 'PAY_PER_REQUEST',
+    // Pas de GSI : volume faible par design (quelques suggestions par profil).
+    // Lues via Query sur userId, filtre en mémoire sur statut/profilId.
+  },
 ];
 
 // discipline_users — nouveaux champs (schemaless, pas de migration requise) :

@@ -5,7 +5,7 @@ import {
   ActivityIndicator, Alert, ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
-import { createProfils } from '../../lib/api';
+import { createProfils, generateSuggestionsForProfil, Suggestion } from '../../lib/api';
 
 const MAX_OBJECTIFS = 2;
 
@@ -32,8 +32,23 @@ export default function ObjectifsScreen() {
     if (nonVides.length === 0) return;
     setLoading(true);
     try {
-      await createProfils(nonVides.map(nom => ({ nom })));
-      router.replace('/(tabs)/');
+      const { profils } = await createProfils(nonVides.map(nom => ({ nom })));
+
+      const allSuggestions: Suggestion[] = [];
+      for (const p of profils) {
+        try {
+          const res = await generateSuggestionsForProfil(p.profilId);
+          allSuggestions.push(...res.suggestions);
+        } catch {
+          // Best-effort: onboarding still continues if generation fails for a profil
+        }
+      }
+
+      if (allSuggestions.length > 0) {
+        router.replace({ pathname: '/(onboarding)/suggestions', params: { suggestions: JSON.stringify(allSuggestions) } });
+      } else {
+        router.replace('/(tabs)/');
+      }
     } catch (e: any) {
       Alert.alert('Erreur', e.message ?? 'Impossible de créer tes objectifs');
     } finally {

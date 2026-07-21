@@ -98,7 +98,7 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
   }
 }
 
-async function processUser(userId, timezone = DEFAULT_TIMEZONE) {
+async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1) {
   const [tasks, profils] = await Promise.all([
     getActiveTasks(userId),
     getProfilsActifs(userId),
@@ -115,7 +115,7 @@ async function processUser(userId, timezone = DEFAULT_TIMEZONE) {
   const secondaire = profils.find(p => p.priorite === 2) || null;
 
   const signaux = await computeSignaux(dominant, secondaire, tasks);
-  const date = getLocalDateString(timezone, 1);
+  const date = getLocalDateString(timezone, dayOffset);
 
   await ddb.send(new PutCommand({
     TableName: TABLE_SIGNAUX,
@@ -127,7 +127,11 @@ async function processUser(userId, timezone = DEFAULT_TIMEZONE) {
 }
 
 exports.handler = async (event = {}) => {
-  // Single-user invocation (Alexa fallback or --dry-run CLI)
+  // Optional override for the target day; defaults to 1 (tomorrow) to
+  // preserve the existing scheduled/evening-push behavior.
+  const dayOffset = Number.isInteger(event.dayOffset) ? event.dayOffset : 1;
+
+  // Single-user invocation (Alexa fallback, --dry-run CLI, or manual recalculate)
   if (event.userId) {
     const usersRes = await ddb.send(new ScanCommand({
       TableName: TABLE_USERS,
@@ -136,7 +140,7 @@ exports.handler = async (event = {}) => {
     }));
     const user     = (usersRes.Items || [])[0];
     const timezone = user?.timezone ?? DEFAULT_TIMEZONE;
-    const result   = await processUser(event.userId, timezone);
+    const result   = await processUser(event.userId, timezone, dayOffset);
     return result || { userId: event.userId, signaux: [] };
   }
 
@@ -153,7 +157,7 @@ exports.handler = async (event = {}) => {
   for (const user of users) {
     try {
       const timezone = user.timezone ?? DEFAULT_TIMEZONE;
-      const result   = await processUser(user.userId, timezone);
+      const result   = await processUser(user.userId, timezone, dayOffset);
       if (result) results.push(result);
     } catch (e) {
       console.error(`Erreur pour ${user.userId}:`, e);

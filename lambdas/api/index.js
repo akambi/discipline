@@ -171,8 +171,9 @@ async function handleGetPrioritiesToday(userId) {
 // ─── POST /priorities/recalculate ─────────────────────────────────────────────
 
 async function handleRecalculate(userId) {
-  // Invoke the pilotage-soir Lambda synchronously for this user
-  const payload = JSON.stringify({ userId });
+  // Invoke the pilotage-soir Lambda synchronously for this user, targeting
+  // today (dayOffset: 0) rather than its default "tomorrow" target.
+  const payload = JSON.stringify({ userId, dayOffset: 0 });
 
   const res = await lambda.send(new InvokeCommand({
     FunctionName:   SOIR_LAMBDA_NAME,
@@ -188,15 +189,16 @@ async function handleRecalculate(userId) {
     return respond(500, { error: 'Erreur lors du recalcul', detail: result });
   }
 
-  // Mark as manually recalculated
-  const timezone = await getUserTimezone(userId);
-  const today    = getLocalDateString(timezone);
-  await ddb.send(new UpdateCommand({
-    TableName: TABLE_SIGNAUX,
-    Key: { userId, date: today },
-    UpdateExpression: 'SET recalculeManuel = :t',
-    ExpressionAttributeValues: { ':t': true },
-  }));
+  // pilotage-soir already persisted the item under { userId, date: result.date }
+  // (today, since we passed dayOffset: 0) — just flag it as manually recalculated.
+  if (result.date) {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_SIGNAUX,
+      Key: { userId, date: result.date },
+      UpdateExpression: 'SET recalculeManuel = :t',
+      ExpressionAttributeValues: { ':t': true },
+    }));
+  }
 
   return respond(200, { success: true, signaux: result.signaux || [] });
 }

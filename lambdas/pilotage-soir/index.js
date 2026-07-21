@@ -16,10 +16,17 @@ const TABLE_SUGGESTIONS = process.env.TABLE_SUGGESTIONS || 'discipline_task_sugg
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 
-function getNextLocalDate(timezoneOffset = 0) {
-  const local = new Date(Date.now() + timezoneOffset * 3600 * 1000);
-  local.setUTCDate(local.getUTCDate() + 1); // +1 jour
-  return local.toISOString().slice(0, 10);
+const DEFAULT_TIMEZONE = 'America/Montreal';
+
+// Same convention as lambdas/api/index.js and lambdas/push-morning/index.js.
+function getLocalDateString(timezone, dayOffset = 0) {
+  try {
+    const target = new Date(Date.now() + dayOffset * 86400 * 1000);
+    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    return formatter.format(target); // YYYY-MM-DD
+  } catch {
+    return new Date(Date.now() + dayOffset * 86400 * 1000).toISOString().slice(0, 10);
+  }
 }
 
 async function getActiveTasks(userId) {
@@ -91,7 +98,7 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
   }
 }
 
-async function processUser(userId, timezoneOffset = 0) {
+async function processUser(userId, timezone = DEFAULT_TIMEZONE) {
   const [tasks, profils] = await Promise.all([
     getActiveTasks(userId),
     getProfilsActifs(userId),
@@ -108,7 +115,7 @@ async function processUser(userId, timezoneOffset = 0) {
   const secondaire = profils.find(p => p.priorite === 2) || null;
 
   const signaux = await computeSignaux(dominant, secondaire, tasks);
-  const date = getNextLocalDate(timezoneOffset);
+  const date = getLocalDateString(timezone, 1);
 
   await ddb.send(new PutCommand({
     TableName: TABLE_SIGNAUX,
@@ -127,9 +134,9 @@ exports.handler = async (event = {}) => {
       FilterExpression: 'userId = :uid',
       ExpressionAttributeValues: { ':uid': event.userId },
     }));
-    const user   = (usersRes.Items || [])[0];
-    const offset = user?.timezoneOffset ?? -4;
-    const result = await processUser(event.userId, offset);
+    const user     = (usersRes.Items || [])[0];
+    const timezone = user?.timezone ?? DEFAULT_TIMEZONE;
+    const result   = await processUser(event.userId, timezone);
     return result || { userId: event.userId, signaux: [] };
   }
 
@@ -145,8 +152,8 @@ exports.handler = async (event = {}) => {
 
   for (const user of users) {
     try {
-      const offset = user.timezoneOffset ?? -4;
-      const result = await processUser(user.userId, offset);
+      const timezone = user.timezone ?? DEFAULT_TIMEZONE;
+      const result   = await processUser(user.userId, timezone);
       if (result) results.push(result);
     } catch (e) {
       console.error(`Erreur pour ${user.userId}:`, e);

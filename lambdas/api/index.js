@@ -45,8 +45,25 @@ function verifyJwt(event) {
   }
 }
 
-function getTodayDate() {
-  return new Date().toISOString().slice(0, 10);
+const DEFAULT_TIMEZONE = 'America/Montreal';
+
+// Same convention as lambdas/pilotage-soir/index.js and lambdas/push-morning/index.js.
+function getLocalDateString(timezone, dayOffset = 0) {
+  try {
+    const target = new Date(Date.now() + dayOffset * 86400 * 1000);
+    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    return formatter.format(target); // YYYY-MM-DD
+  } catch {
+    return new Date(Date.now() + dayOffset * 86400 * 1000).toISOString().slice(0, 10);
+  }
+}
+
+async function getUserTimezone(userId) {
+  const res = await ddb.send(new GetCommand({
+    TableName: TABLE_USERS,
+    Key: { userId },
+  }));
+  return res.Item?.timezone || DEFAULT_TIMEZONE;
 }
 
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -131,7 +148,8 @@ async function handlePatchTask(event, userId) {
 // ─── GET /priorities/today ────────────────────────────────────────────────────
 
 async function handleGetPrioritiesToday(userId) {
-  const today = getTodayDate();
+  const timezone = await getUserTimezone(userId);
+  const today    = getLocalDateString(timezone);
 
   const res = await ddb.send(new GetCommand({
     TableName: TABLE_SIGNAUX,
@@ -171,7 +189,8 @@ async function handleRecalculate(userId) {
   }
 
   // Mark as manually recalculated
-  const today = getTodayDate();
+  const timezone = await getUserTimezone(userId);
+  const today    = getLocalDateString(timezone);
   await ddb.send(new UpdateCommand({
     TableName: TABLE_SIGNAUX,
     Key: { userId, date: today },
@@ -299,9 +318,10 @@ async function handleConfirmPriorities(event, userId) {
     return respond(400, { error: 'complete (booléen) requis' });
   }
 
-  // Same date basis as GET /priorities/today (getTodayDate), so the
+  // Same date basis as GET /priorities/today (getLocalDateString), so the
   // confirmation is written on the exact signaux item the user just saw.
-  const date = getTodayDate();
+  const timezone = await getUserTimezone(userId);
+  const date     = getLocalDateString(timezone);
 
   try {
     await ddb.send(new UpdateCommand({

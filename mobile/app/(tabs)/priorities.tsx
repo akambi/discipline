@@ -16,6 +16,16 @@ const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }>
   opportunite: { bg: '#0f2c1f', text: '#4ade80', label: '🟢 Opportunité' },
 };
 
+// `date` is a "YYYY-MM-DD" string with no time component. Parsing it with
+// `new Date(date)` treats it as UTC midnight, which JS then renders in the
+// device's local timezone — a day early in any negative-offset timezone
+// (e.g. Montreal). Building the Date from its parts uses the local
+// constructor instead, so the calendar day never shifts.
+function formatLocalDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('fr-CA', { weekday: 'long', month: 'long', day: 'numeric' });
+}
+
 export default function PrioritiesScreen() {
   const [signaux,       setSignaux]       = useState<Signal[]>([]);
   const [date,          setDate]          = useState('');
@@ -90,7 +100,7 @@ export default function PrioritiesScreen() {
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.header}>Priorités du jour</Text>
-          {date && <Text style={styles.date}>{new Date(date).toLocaleDateString('fr-CA', { weekday: 'long', month: 'long', day: 'numeric' })}</Text>}
+          {date && <Text style={styles.date}>{formatLocalDate(date)}</Text>}
         </View>
         <TouchableOpacity
           style={[styles.recalcBtn, recalculating && styles.recalcBtnDisabled]}

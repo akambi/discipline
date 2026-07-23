@@ -19,6 +19,18 @@ export default function TabsLayout() {
       if (data?.screen === 'priorities')   router.push('/(tabs)/priorities');
       if (data?.screen === 'tasks')        router.push('/(tabs)/tasks');
       if (data?.screen === 'confirmation') router.push('/confirmation');
+      if (data?.screen === 'signal-checkin') {
+        router.push({
+          pathname: '/signal-checkin',
+          params: {
+            taskId:           data.taskId,
+            question:         data.question,
+            content:          data.content,
+            profilLie:        data.profilLie,
+            nonNegociableLie: data.nonNegociableLie,
+          },
+        });
+      }
     });
     return () => sub.remove();
   }, []);

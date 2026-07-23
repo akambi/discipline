@@ -22,7 +22,7 @@ function dateToHHMM(d: Date): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-type NotifTimeKey = 'heureNotifMatin' | 'heureNotifSoir' | 'heureNotifConfirmation';
+type NotifTimeKey = 'heureNotifMatin' | 'heureNotifSoir' | 'heureNotifConfirmation' | 'heureRappelSignal';
 
 export default function SettingsScreen() {
   const { user, signOut } = useAuth();
@@ -34,6 +34,7 @@ export default function SettingsScreen() {
   const [heureNotifMatin,        setHeureNotifMatin]        = useState('08:00');
   const [heureNotifSoir,         setHeureNotifSoir]         = useState('21:00');
   const [heureNotifConfirmation, setHeureNotifConfirmation] = useState('18:00');
+  const [heureRappelSignal,      setHeureRappelSignal]      = useState('12:00');
   const [phoneNumber,            setPhoneNumber]            = useState('');
   const [openPicker,             setOpenPicker]             = useState<NotifTimeKey | null>(null);
   const [savingSchedule,         setSavingSchedule]         = useState(false);
@@ -50,6 +51,7 @@ export default function SettingsScreen() {
       setHeureNotifMatin(me.heureNotifMatin);
       setHeureNotifSoir(me.heureNotifSoir);
       setHeureNotifConfirmation(me.heureNotifConfirmation);
+      setHeureRappelSignal(me.heureRappelSignal);
       setPhoneNumber(me.phoneNumber ?? '');
     }).catch(() => {});
   }, []));
@@ -61,6 +63,7 @@ export default function SettingsScreen() {
     if (key === 'heureNotifMatin')        setHeureNotifMatin(hhmm);
     if (key === 'heureNotifSoir')         setHeureNotifSoir(hhmm);
     if (key === 'heureNotifConfirmation') setHeureNotifConfirmation(hhmm);
+    if (key === 'heureRappelSignal')      setHeureRappelSignal(hhmm);
   }
 
   async function saveSchedule() {
@@ -74,6 +77,7 @@ export default function SettingsScreen() {
         heureNotifMatin,
         heureNotifSoir,
         heureNotifConfirmation,
+        heureRappelSignal,
         phoneNumber: phoneNumber || null,
       });
       Alert.alert('Enregistré', 'Tes horaires de notification ont été mis à jour.');
@@ -190,7 +194,7 @@ export default function SettingsScreen() {
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>Push activées</Text>
-              <Text style={styles.hint}>Matin : priorités — Soir : lendemain — 18h : confirmation</Text>
+              <Text style={styles.hint}>Matin : priorités — Midi : signal critique — Soir : lendemain — 18h : confirmation</Text>
             </View>
             <Switch
               value={notifEnabled}
@@ -237,6 +241,19 @@ export default function SettingsScreen() {
               mode="time"
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={(e, d) => onPickTime('heureNotifConfirmation', e, d)}
+            />
+          )}
+
+          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureRappelSignal' ? null : 'heureRappelSignal')}>
+            <Text style={styles.label}>Rappel du signal critique (midi)</Text>
+            <Text style={styles.value}>{heureRappelSignal}</Text>
+          </TouchableOpacity>
+          {openPicker === 'heureRappelSignal' && (
+            <DateTimePicker
+              value={hhmmToDate(heureRappelSignal)}
+              mode="time"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={(e, d) => onPickTime('heureRappelSignal', e, d)}
             />
           )}
 

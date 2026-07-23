@@ -72,6 +72,7 @@ const E164_RE = /^\+[1-9]\d{7,14}$/;
 const DEFAULT_HEURE_NOTIF_MATIN         = '08:00';
 const DEFAULT_HEURE_NOTIF_SOIR          = '21:00';
 const DEFAULT_HEURE_NOTIF_CONFIRMATION  = '18:00';
+const DEFAULT_HEURE_RAPPEL_SIGNAL       = '12:00';
 
 // ─── GET /tasks ───────────────────────────────────────────────────────────────
 
@@ -256,6 +257,7 @@ async function handleGetMe(userId) {
     heureNotifMatin:        user.heureNotifMatin        || DEFAULT_HEURE_NOTIF_MATIN,
     heureNotifSoir:         user.heureNotifSoir         || DEFAULT_HEURE_NOTIF_SOIR,
     heureNotifConfirmation: user.heureNotifConfirmation || DEFAULT_HEURE_NOTIF_CONFIRMATION,
+    heureRappelSignal:      user.heureRappelSignal      || DEFAULT_HEURE_RAPPEL_SIGNAL,
     phoneNumber:            user.phoneNumber            || null,
   });
 }
@@ -270,9 +272,9 @@ async function handlePatchMe(event, userId) {
     return respond(400, { error: 'Corps JSON invalide' });
   }
 
-  const { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, phoneNumber } = body;
+  const { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber } = body;
 
-  for (const [key, val] of Object.entries({ heureNotifMatin, heureNotifSoir, heureNotifConfirmation })) {
+  for (const [key, val] of Object.entries({ heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal })) {
     if (val !== undefined && !HHMM_RE.test(val)) {
       return respond(400, { error: `${key} doit être au format "HH:mm"` });
     }
@@ -281,7 +283,7 @@ async function handlePatchMe(event, userId) {
     return respond(400, { error: 'phoneNumber doit être au format E.164 (ex: +15145551234)' });
   }
 
-  const fields = { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, phoneNumber };
+  const fields = { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber };
   const setExpr = [];
   const exprValues = {};
 

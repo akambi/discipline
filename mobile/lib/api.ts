@@ -184,6 +184,7 @@ export interface UserProfile {
   heureNotifMatin: string;
   heureNotifSoir: string;
   heureNotifConfirmation: string;
+  heureRappelSignal: string;
   phoneNumber: string | null;
 }
 
@@ -198,6 +199,7 @@ export async function updateMe(patch: {
   heureNotifMatin?: string;
   heureNotifSoir?: string;
   heureNotifConfirmation?: string;
+  heureRappelSignal?: string;
   phoneNumber?: string | null;
 }) {
   const res  = await apiFetch('/users/me', {

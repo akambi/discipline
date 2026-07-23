@@ -197,9 +197,9 @@ async function traiterReponseBilan(h, reponse) {
       await ddb.send(new UpdateCommand({
         TableName: TABLE_TASKS,
         Key: { userId, taskId: current.taskId },
-        UpdateExpression: 'SET #s = :done, completedAt = :now',
-        ExpressionAttributeNames: { '#s': 'status' },
-        ExpressionAttributeValues: { ':done': 'done', ':now': new Date().toISOString() },
+        UpdateExpression: 'SET #s = :done, #st = :complete, completedAt = :now, dateCompletion = :now',
+        ExpressionAttributeNames: { '#s': 'status', '#st': 'statut' },
+        ExpressionAttributeValues: { ':done': 'done', ':complete': 'complete', ':now': new Date().toISOString() },
       }));
     } else {
       await ddb.send(new UpdateCommand({

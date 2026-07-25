@@ -271,7 +271,16 @@ const ITEMS = [
   {
     mode: 'global', type: 'mensuel_intro',
     texte: `Bonjour {{prenom}}. C'est le bilan mensuel. Je vais te poser 6 questions. Tu peux répondre par un chiffre, ou dire passe si tu ne sais pas. On y va.`,
-  }
+  },
+  // ════ v9 — remplace le bilan vocal du vendredi/mensuel par un simple rappel de cadrage ════
+  {
+    mode: 'global', type: 'vendredi_rappel',
+    texte: `Bonjour {{prenom}}. C'est le dernier jour de la semaine. Avant de terminer ta semaine, vérifie que tu as respecté tes engagements. Dans quelques heures, tu recevras ton bilan par SMS. Réponds aux questions et fais le point sur ta progression. Le système fonctionne uniquement si tu restes engagé. Ne casse pas le système. Bon vendredi.`,
+  },
+  {
+    mode: 'global', type: 'mensuel_rappel',
+    texte: `Bonjour {{prenom}}. Le mois se termine. Avant de le clôturer, vérifie que tu as respecté tes engagements. Dans quelques heures, tu recevras ton bilan mensuel par SMS. Réponds aux questions et fais le point sur ta progression. Le système fonctionne uniquement si tu restes engagé. Ne casse pas le système. Bonne journée.`,
+  },
 ];
 
 async function seed() {

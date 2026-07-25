@@ -740,42 +740,20 @@ const LaunchRequestHandler = {
       return h.responseBuilder.speak(txt).getResponse();
     }
 
-    // Bilan hebdomadaire (vendredi)
+    // Rappel de cadrage hebdomadaire (vendredi) — le bilan se fait par SMS/notification
     if (jourMode === 'vendredi') {
-      const sa = h.attributesManager.getSessionAttributes();
-      if (profil.signal_semaine) {
-        const qGenerated = await genererQuestionSignal(profil.signal_semaine);
-        sa.questionSignal = qGenerated
-          || "Quatrième question. As-tu réalisé ton action de la semaine ?";
-        h.attributesManager.setSessionAttributes(sa);
-      }
-      const [introMsg, questions] = await Promise.all([getMsg(modeActif, 'vendredi_intro'), getQuestions(modeActif, profil, sa)]);
-      const intro = introMsg ? interpolate(introMsg.texte, vars)
-        : `Bilan de la semaine. Je vais te poser ${questions.length} questions. Réponds par oui ou par non.`;
-      if (questions.length === 0) return h.responseBuilder.speak(intro).getResponse();
-      sa.bilan = true; sa.modeActif = modeActif; sa.jourMode = 'vendredi';
-      sa.questionIdx = 0; sa.reponses = {};
-      sa.questions = questions.map(q => ({ key: q.key, negatif: q.negatif || false, texte: q.texte || null }));
-      h.attributesManager.setSessionAttributes(sa);
-      return h.responseBuilder.speak(`${intro} ${interpolate(questions[0].texte, vars)}`).reprompt('Réponds par oui ou par non.').getResponse();
+      const msg = await getMsg('global', 'vendredi_rappel');
+      const txt = msg ? interpolate(msg.texte, vars)
+        : `Bonjour ${vars.prenom}. C'est le dernier jour de la semaine. Avant de terminer ta semaine, vérifie que tu as respecté tes engagements. Dans quelques heures, tu recevras ton bilan par SMS. Réponds aux questions et fais le point sur ta progression. Le système fonctionne uniquement si tu restes engagé. Ne casse pas le système. Bon vendredi.`;
+      return h.responseBuilder.speak(txt).getResponse();
     }
 
-    // Bilan mensuel (1er du mois)
+    // Rappel de cadrage mensuel (1er du mois) — le bilan se fait par SMS/notification
     if (jourMode === 'mensuel') {
-      const msg = await getMsg('global', 'mensuel_intro');
-      const intro = msg ? interpolate(msg.texte, vars)
-        : `Bonjour ${vars.prenom}. C'est le bilan mensuel. Je vais te poser 6 questions. Tu peux répondre par un chiffre, ou dire passe si tu ne sais pas. On y va.`;
-      const sa = h.attributesManager.getSessionAttributes();
-      sa.bilanMensuel  = true;
-      sa.modeActif     = modeActif;
-      sa.questionIdx   = 0;
-      sa.donneesMois   = {};
-      h.attributesManager.setSessionAttributes(sa);
-      const premiereQ = QUESTIONS_MENSUELLES[0].texte;
-      return h.responseBuilder
-        .speak(`${intro} ${premiereQ}`)
-        .reprompt('Donne-moi un chiffre, ou dis passe.')
-        .getResponse();
+      const msg = await getMsg('global', 'mensuel_rappel');
+      const txt = msg ? interpolate(msg.texte, vars)
+        : `Bonjour ${vars.prenom}. Le mois se termine. Avant de le clôturer, vérifie que tu as respecté tes engagements. Dans quelques heures, tu recevras ton bilan mensuel par SMS. Réponds aux questions et fais le point sur ta progression. Le système fonctionne uniquement si tu restes engagé. Ne casse pas le système. Bonne journée.`;
+      return h.responseBuilder.speak(txt).getResponse();
     }
   },
 };

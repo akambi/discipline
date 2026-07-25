@@ -319,9 +319,9 @@ async function handleConfirmPriorities(event, userId) {
     return respond(400, { error: 'Corps JSON invalide' });
   }
 
-  const { complete } = body;
-  if (typeof complete !== 'boolean') {
-    return respond(400, { error: 'complete (booléen) requis' });
+  const { totalSignaux, completes } = body;
+  if (!Number.isInteger(totalSignaux) || !Number.isInteger(completes)) {
+    return respond(400, { error: 'totalSignaux et completes (entiers) requis' });
   }
 
   // Same date basis as GET /priorities/today (getLocalDateString), so the
@@ -334,8 +334,13 @@ async function handleConfirmPriorities(event, userId) {
       TableName: TABLE_SIGNAUX,
       Key: { userId, date },
       ConditionExpression: 'attribute_exists(userId)',
-      UpdateExpression: 'SET confirmationRecue = :c, confirmationDate = :d',
-      ExpressionAttributeValues: { ':c': complete, ':d': new Date().toISOString() },
+      UpdateExpression: 'SET confirmationRecue = :c, confirmationDate = :d, confirmationTotal = :t, confirmationCompletes = :n',
+      ExpressionAttributeValues: {
+        ':c': true,
+        ':d': new Date().toISOString(),
+        ':t': totalSignaux,
+        ':n': completes,
+      },
     }));
   } catch (e) {
     if (e.name === 'ConditionalCheckFailedException') {
@@ -344,7 +349,7 @@ async function handleConfirmPriorities(event, userId) {
     throw e;
   }
 
-  return respond(200, { success: true, date, complete });
+  return respond(200, { success: true, date, totalSignaux, completes });
 }
 
 // ─── Profils ──────────────────────────────────────────────────────────────────

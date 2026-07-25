@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { fetchPrioritiesToday, confirmPriorities, Signal } from '../lib/api';
+import { fetchPrioritiesToday, confirmPriorities, markTaskComplete, Signal } from '../lib/api';
 
 const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }> = {
   critique:    { bg: '#450a0a', text: '#f87171', label: '🔴 Critique' },
@@ -14,22 +14,34 @@ const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }>
 
 export default function ConfirmationScreen() {
   const [signaux,   setSignaux]   = useState<Signal[]>([]);
+  const [checked,   setChecked]   = useState<Record<string, boolean>>({});
   const [loading,   setLoading]   = useState(true);
   const [answering, setAnswering] = useState(false);
-  const [answered,  setAnswered]  = useState<boolean | null>(null);
+  const [result,    setResult]    = useState<{ total: number; completes: number } | null>(null);
 
   useFocusEffect(useCallback(() => {
     fetchPrioritiesToday()
-      .then(res => setSignaux(res.signaux))
+      .then(res => {
+        setSignaux(res.signaux);
+        const initial: Record<string, boolean> = {};
+        for (const s of res.signaux) initial[s.taskId] = true;
+        setChecked(initial);
+      })
       .catch((e: any) => Alert.alert('Erreur', e.message))
       .finally(() => setLoading(false));
   }, []));
 
-  async function handleAnswer(complete: boolean) {
+  function toggle(taskId: string) {
+    setChecked(prev => ({ ...prev, [taskId]: !prev[taskId] }));
+  }
+
+  async function handleValider() {
     setAnswering(true);
     try {
-      await confirmPriorities(complete);
-      setAnswered(complete);
+      const completedTaskIds = signaux.map(s => s.taskId).filter(id => checked[id]);
+      await Promise.all(completedTaskIds.map(id => markTaskComplete(id, 'complete')));
+      await confirmPriorities(signaux.length, completedTaskIds.length);
+      setResult({ total: signaux.length, completes: completedTaskIds.length });
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
     } finally {
@@ -39,14 +51,24 @@ export default function ConfirmationScreen() {
 
   function renderSignal(signal: Signal, index: number) {
     const style = SIGNAL_STYLES[signal.signal] ?? SIGNAL_STYLES.opportunite;
+    const isChecked = !!checked[signal.taskId];
     return (
-      <View key={signal.taskId} style={[styles.card, { backgroundColor: style.bg }]}>
+      <TouchableOpacity
+        key={signal.taskId}
+        style={[styles.card, { backgroundColor: style.bg }]}
+        onPress={() => toggle(signal.taskId)}
+        activeOpacity={0.8}
+      >
         <View style={styles.cardHeader}>
           <Text style={[styles.rank, { color: style.text }]}>#{index + 1}</Text>
           <Text style={[styles.signalLabel, { color: style.text }]}>{style.label}</Text>
+          <View style={styles.checkboxSpacer} />
+          <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
+            {isChecked && <Text style={styles.checkboxIcon}>✓</Text>}
+          </View>
         </View>
         <Text style={styles.content}>{signal.content}</Text>
-      </View>
+      </TouchableOpacity>
     );
   }
 
@@ -61,10 +83,12 @@ export default function ConfirmationScreen() {
 
       {loading ? (
         <ActivityIndicator color="#6c63ff" style={{ marginTop: 60 }} />
-      ) : answered !== null ? (
+      ) : result !== null ? (
         <View style={styles.doneBox}>
-          <Text style={styles.doneIcon}>{answered ? '🙌' : '💪'}</Text>
-          <Text style={styles.doneText}>{answered ? 'Bravo, à demain !' : 'Note prise, à demain !'}</Text>
+          <Text style={styles.doneIcon}>{result.completes === result.total ? '🙌' : '💪'}</Text>
+          <Text style={styles.doneText}>
+            {result.completes === result.total ? 'Bravo, à demain !' : 'Bien avancé, à demain !'}
+          </Text>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
             <Text style={styles.backBtnText}>Fermer</Text>
           </TouchableOpacity>
@@ -76,20 +100,13 @@ export default function ConfirmationScreen() {
           </ScrollView>
           <View style={styles.actions}>
             <TouchableOpacity
-              style={[styles.actionBtn, styles.notYetBtn]}
-              onPress={() => handleAnswer(false)}
-              disabled={answering}
-            >
-              <Text style={styles.notYetText}>Pas encore</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
               style={[styles.actionBtn, styles.doneBtn]}
-              onPress={() => handleAnswer(true)}
+              onPress={handleValider}
               disabled={answering}
             >
               {answering
                 ? <ActivityIndicator size="small" color="#0f2c1f" />
-                : <Text style={styles.doneBtnText}>J'ai terminé</Text>
+                : <Text style={styles.doneBtnText}>Valider</Text>
               }
             </TouchableOpacity>
           </View>
@@ -114,14 +131,19 @@ const styles = StyleSheet.create({
   cardHeader:  { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   rank:        { fontSize: 20, fontWeight: '800' },
   signalLabel: { fontSize: 13, fontWeight: '700' },
+  checkboxSpacer: { flex: 1 },
+  checkbox: {
+    width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: '#ffffff40',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  checkboxChecked: { backgroundColor: '#4ade80', borderColor: '#4ade80' },
+  checkboxIcon:    { color: '#0f2c1f', fontSize: 16, fontWeight: '800' },
   content:     { color: '#fff', fontSize: 17, lineHeight: 24 },
   actions: {
     flexDirection: 'row', gap: 12, padding: 16,
     borderTopWidth: 1, borderTopColor: '#2d2d4e',
   },
   actionBtn: { flex: 1, borderRadius: 14, padding: 18, alignItems: 'center' },
-  notYetBtn: { backgroundColor: '#16213e', borderWidth: 1, borderColor: '#2d2d4e' },
-  notYetText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   doneBtn:    { backgroundColor: '#4ade80' },
   doneBtnText: { color: '#0f2c1f', fontSize: 16, fontWeight: '700' },
   doneBox:    { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },

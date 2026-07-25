@@ -249,14 +249,14 @@ export async function respondToSuggestion(suggestionId: string, accepted: boolea
 
 // ─── Priorities confirmation ───────────────────────────────────────────────────
 
-export async function confirmPriorities(complete: boolean) {
+export async function confirmPriorities(totalSignaux: number, completes: number) {
   const res  = await apiFetch('/priorities/confirm', {
     method: 'POST',
-    body:   JSON.stringify({ complete }),
+    body:   JSON.stringify({ totalSignaux, completes }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Erreur confirmation');
-  return data as { success: boolean; date: string; complete: boolean };
+  return data as { success: boolean; date: string; totalSignaux: number; completes: number };
 }
 
 // ─── Cercle d'appartenance ──────────────────────────────────────────────────────

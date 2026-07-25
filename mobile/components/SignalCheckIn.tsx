@@ -14,6 +14,12 @@ interface Props {
   onDone?: () => void;
 }
 
+// "acheter_une_maison" -> "Acheter une maison"
+function formatProfilId(profilId: string): string {
+  const withSpaces = profilId.replace(/_/g, ' ');
+  return withSpaces.charAt(0).toUpperCase() + withSpaces.slice(1);
+}
+
 // Shared between the midday critical-signal reminder and the 18h confirmation
 // check-in: a single question with "Oui" / "Pas encore" buttons.
 export default function SignalCheckIn({ question, taskId, profilLie, nonNegociableLie, showRetardMessage, onDone }: Props) {
@@ -56,7 +62,7 @@ export default function SignalCheckIn({ question, taskId, profilLie, nonNegociab
         <Text style={styles.doneIcon}>💪</Text>
         {showRetardMessage ? (
           <Text style={styles.retardText}>
-            Tu retardes ton objectif <Text style={styles.retardBold}>{profilLie ?? 'principal'}</Text>
+            Tu retardes ton objectif <Text style={styles.retardBold}>{profilLie ? formatProfilId(profilLie) : 'principal'}</Text>
             {nonNegociableLie ? ` : ${nonNegociableLie}.` : '.'}
           </Text>
         ) : (

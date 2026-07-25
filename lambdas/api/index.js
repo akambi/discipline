@@ -16,6 +16,8 @@ const TABLE_SIGNAUX     = process.env.TABLE_SIGNAUX         || 'discipline_signa
 const TABLE_USERS       = process.env.TABLE_USERS           || 'discipline_users';
 const TABLE_PROFILS     = process.env.TABLE_PROFILS         || 'discipline_profils';
 const TABLE_SUGGESTIONS = process.env.TABLE_SUGGESTIONS     || 'discipline_task_suggestions';
+const TABLE_CERCLE_EVENTS = process.env.TABLE_CERCLE_EVENTS || 'discipline_cercle_events';
+const CERCLE_EVENTS_LIMIT = 20;
 const JWT_SECRET        = process.env.DISCIPLINE_JWT_SECRET;
 const SOIR_LAMBDA_NAME  = process.env.SOIR_LAMBDA_NAME     || 'discipline-pilotage-soir';
 const MAX_PROFILS_ACTIFS = 2;
@@ -589,6 +591,54 @@ async function handleRespondSuggestion(event, userId) {
   return respond(200, { success: true, suggestionId, statut: newStatut, taskId });
 }
 
+// ─── Cercle d'appartenance ──────────────────────────────────────────────────────
+//
+// Curation 100% manuelle : les événements sont écrits directement en DynamoDB
+// par l'admin (voir dynamo/notify-cercle-event.js pour la notification), le
+// champ `cercle` de discipline_users est assigné à la main. Aucune logique de
+// génération/anonymisation automatique ici — juste lecture et un "vu" marker.
+// Jamais de compteur de membres ou d'événements retourné, seulement la liste.
+
+// ─── GET /cercle/events ────────────────────────────────────────────────────────
+
+async function handleGetCercleEvents(userId) {
+  const userRes = await ddb.send(new GetCommand({
+    TableName: TABLE_USERS,
+    Key: { userId },
+  }));
+
+  const cercle = userRes.Item?.cercle;
+  if (!cercle) return respond(200, { events: [], hasUnseen: false });
+
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_CERCLE_EVENTS,
+    KeyConditionExpression: 'cercle = :c',
+    ExpressionAttributeValues: { ':c': cercle },
+  }));
+
+  const events = (res.Items || [])
+    .sort((a, b) => (b.datePublication || '').localeCompare(a.datePublication || ''))
+    .slice(0, CERCLE_EVENTS_LIMIT);
+
+  const dernierCercleVu = userRes.Item?.dernierCercleVu;
+  const hasUnseen = events.length > 0 && (!dernierCercleVu || events[0].datePublication > dernierCercleVu);
+
+  return respond(200, { events, hasUnseen });
+}
+
+// ─── PATCH /cercle/vu ──────────────────────────────────────────────────────────
+
+async function handlePatchCercleVu(userId) {
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE_USERS,
+    Key: { userId },
+    UpdateExpression: 'SET dernierCercleVu = :d',
+    ExpressionAttributeValues: { ':d': new Date().toISOString() },
+  }));
+
+  return respond(200, { success: true });
+}
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
@@ -617,6 +667,8 @@ exports.handler = async (event) => {
   if (method === 'POST' && path.match(/\/profils\/[^/]+\/suggestions$/)) return handleGenerateSuggestions(event, userId);
   if (method === 'GET'  && path.endsWith('/suggestions'))            return handleGetSuggestions(userId);
   if (method === 'POST' && path.match(/\/suggestions\/[^/]+\/respond$/)) return handleRespondSuggestion(event, userId);
+  if (method === 'GET'  && path.endsWith('/cercle/events'))          return handleGetCercleEvents(userId);
+  if (method === 'PATCH' && path.endsWith('/cercle/vu'))             return handlePatchCercleVu(userId);
 
   return respond(404, { error: 'Route non trouvée' });
 };

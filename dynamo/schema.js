@@ -104,6 +104,25 @@ const tables = [
     // Pas de GSI : volume faible par design (quelques suggestions par profil).
     // Lues via Query sur userId, filtre en mémoire sur statut/profilId.
   },
+  {
+    TableName: 'discipline_cercle_events',
+    KeySchema: [
+      { AttributeName: 'cercle',  KeyType: 'HASH' },
+      { AttributeName: 'eventId', KeyType: 'RANGE' },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: 'cercle',  AttributeType: 'S' },
+      { AttributeName: 'eventId', AttributeType: 'S' },
+    ],
+    BillingMode: 'PAY_PER_REQUEST',
+    // Pas de GSI : eventId (SK) est un uuid, pas une date — le tri par
+    // datePublication décroissant se fait en mémoire après Query sur
+    // `cercle` (volume faible par design, événements écrits à la main par
+    // l'admin, même convention que discipline_task_suggestions ci-dessus).
+    // Attention : "type" est un mot-clé réservé DynamoDB — ne jamais
+    // l'utiliser tel quel dans une UpdateExpression/FilterExpression sans
+    // ExpressionAttributeNames (voir lambdas/api/index.js).
+  },
 ];
 
 // discipline_users — nouveaux champs (schemaless, pas de migration requise) :
@@ -111,6 +130,11 @@ const tables = [
 //   heureNotifSoir          string "HH:mm", défaut "21:00"
 //   heureNotifConfirmation  string "HH:mm", défaut "18:00"
 //   phoneNumber             string E.164, optionnel
+//   cercle                  string, optionnel — assigné manuellement en DynamoDB
+//                           par l'admin (ex: "futurs_proprietaires"). Absent =
+//                           aucun cercle, l'utilisateur voit un état vide.
+//   dernierCercleVu         string ISO datetime, optionnel — absent tant que
+//                           l'utilisateur n'a jamais ouvert l'écran Mon Cercle
 
 async function createTables() {
   const client = new DynamoDBClient({ region: REGION });

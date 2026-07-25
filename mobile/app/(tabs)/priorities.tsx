@@ -6,7 +6,7 @@ import {
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  fetchPrioritiesToday, recalculatePriorities, fetchSuggestions, fetchProfils,
+  fetchPrioritiesToday, recalculatePriorities, fetchSuggestions, fetchProfils, fetchCercleEvents,
   Signal, Suggestion,
 } from '../../lib/api';
 
@@ -35,13 +35,15 @@ export default function PrioritiesScreen() {
   const [recalculating, setRecalculating] = useState(false);
   const [pendingSuggestions, setPendingSuggestions] = useState<Suggestion[]>([]);
   const [profilNoms,         setProfilNoms]         = useState<Record<string, string>>({});
+  const [cercleUnseen,       setCercleUnseen]       = useState(false);
 
   async function load() {
     try {
-      const [prioRes, sugRes, profilRes] = await Promise.all([
+      const [prioRes, sugRes, profilRes, cercleRes] = await Promise.all([
         fetchPrioritiesToday(),
         fetchSuggestions().catch(() => ({ suggestions: [] as Suggestion[] })),
         fetchProfils().catch(() => ({ profils: [] as Awaited<ReturnType<typeof fetchProfils>>['profils'] })),
+        fetchCercleEvents().catch(() => ({ events: [], hasUnseen: false })),
       ]);
       setSignaux(prioRes.signaux);
       setDate(prioRes.date);
@@ -50,6 +52,7 @@ export default function PrioritiesScreen() {
       setProfilNoms(Object.fromEntries(
         profilRes.profils.map(p => [p.profilId, p.nom ?? p.objectifEmotionnel ?? p.profilId])
       ));
+      setCercleUnseen(cercleRes.hasUnseen);
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
     } finally {
@@ -96,16 +99,22 @@ export default function PrioritiesScreen() {
           <Text style={styles.header}>Priorités du jour</Text>
           {date && <Text style={styles.date}>{formatLocalDate(date)}</Text>}
         </View>
-        <TouchableOpacity
-          style={[styles.recalcBtn, recalculating && styles.recalcBtnDisabled]}
-          onPress={handleRecalculate}
-          disabled={recalculating}
-        >
-          {recalculating
-            ? <ActivityIndicator size="small" color="#6c63ff" />
-            : <Text style={styles.recalcBtnText}>↻ Recalculer</Text>
-          }
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity style={styles.cercleBtn} onPress={() => router.push('/cercle')}>
+            <Text style={styles.cercleBtnText}>◎</Text>
+            {cercleUnseen && <View style={styles.cercleBadge} />}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.recalcBtn, recalculating && styles.recalcBtnDisabled]}
+            onPress={handleRecalculate}
+            disabled={recalculating}
+          >
+            {recalculating
+              ? <ActivityIndicator size="small" color="#6c63ff" />
+              : <Text style={styles.recalcBtnText}>↻ Recalculer</Text>
+            }
+          </TouchableOpacity>
+        </View>
       </View>
 
       {loading ? (
@@ -155,9 +164,19 @@ const styles = StyleSheet.create({
   },
   header:    { fontSize: 26, fontWeight: '700', color: '#fff' },
   date:      { fontSize: 13, color: '#666', marginTop: 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
+  cercleBtn: {
+    width: 40, height: 40, borderRadius: 10, backgroundColor: '#16213e',
+    borderWidth: 1, borderColor: '#2d2d4e', alignItems: 'center', justifyContent: 'center',
+  },
+  cercleBtnText: { color: '#6c63ff', fontSize: 18 },
+  cercleBadge: {
+    position: 'absolute', top: 6, right: 6, width: 8, height: 8,
+    borderRadius: 4, backgroundColor: '#ef4444',
+  },
   recalcBtn: {
     backgroundColor: '#16213e', borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14,
-    borderWidth: 1, borderColor: '#2d2d4e', marginTop: 4, minWidth: 100, alignItems: 'center',
+    borderWidth: 1, borderColor: '#2d2d4e', minWidth: 100, alignItems: 'center',
   },
   recalcBtnDisabled: { opacity: 0.5 },
   recalcBtnText:     { color: '#6c63ff', fontSize: 13, fontWeight: '600' },

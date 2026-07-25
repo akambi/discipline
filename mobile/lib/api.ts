@@ -259,3 +259,33 @@ export async function confirmPriorities(complete: boolean) {
   return data as { success: boolean; date: string; complete: boolean };
 }
 
+// ─── Cercle d'appartenance ──────────────────────────────────────────────────────
+//
+// Flux d'événements curaté manuellement par l'admin (écriture directe en
+// DynamoDB) — jamais de nom, ville, ou compteur de membres dans les données
+// retournées ici.
+
+export interface CercleEvent {
+  cercle: string;
+  eventId: string;
+  type: 'victoire' | 'progression' | 'recit';
+  titre: string;
+  contenu: string;
+  datePublication: string;
+  important?: boolean;
+}
+
+export async function fetchCercleEvents() {
+  const res  = await apiFetch('/cercle/events');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement du cercle');
+  return data as { events: CercleEvent[]; hasUnseen: boolean };
+}
+
+export async function markCercleVu() {
+  const res  = await apiFetch('/cercle/vu', { method: 'PATCH' });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour du cercle');
+  return data as { success: boolean };
+}
+

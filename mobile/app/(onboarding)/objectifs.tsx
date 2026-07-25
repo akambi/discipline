@@ -68,9 +68,9 @@ export default function ObjectifsScreen() {
       <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.emoji}>🎯</Text>
-          <Text style={styles.title}>Quels sont tes objectifs pour les prochains mois ?</Text>
+          <Text style={styles.title}>Quelle réalisation te rendrait le plus fier dans les prochains mois ?</Text>
           <Text style={styles.subtitle}>
-            Un ou deux objectifs maximum — tu pourras ajuster les détails plus tard dans Réglages.
+            Un ou deux objectifs maximum — tu pourras les ajuster plus tard dans Réglages.
           </Text>
 
           {objectifs.map((val, i) => (

@@ -1,15 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, TextInput, Alert, Platform,
+  View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, TextInput, Alert, Platform, Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../lib/auth';
-import { registerPushToken, fetchProfils, setProfilActif, Profil, fetchMe, updateMe } from '../../lib/api';
+import { registerPushToken, fetchProfils, setProfilActif, createProfils, Profil, fetchMe, updateMe } from '../../lib/api';
 
 const E164_RE = /^\+[1-9]\d{7,14}$/;
+const MAX_PROFILS_ACTIFS = 2;
 
 function hhmmToDate(hhmm: string): Date {
   const [h, m] = hhmm.split(':').map(Number);
@@ -38,6 +40,11 @@ export default function SettingsScreen() {
   const [phoneNumber,            setPhoneNumber]            = useState('');
   const [openPicker,             setOpenPicker]             = useState<NotifTimeKey | null>(null);
   const [savingSchedule,         setSavingSchedule]         = useState(false);
+  const [showAddObjectif,        setShowAddObjectif]        = useState(false);
+  const [newObjectifNom,         setNewObjectifNom]         = useState('');
+  const [addingObjectif,         setAddingObjectif]         = useState(false);
+
+  const profilsActifsCount = profils.filter(p => p.actif).length;
 
   useEffect(() => {
     Notifications.getPermissionsAsync().then(({ status }) => {
@@ -97,6 +104,23 @@ export default function SettingsScreen() {
       Alert.alert('Erreur', e.message);
     } finally {
       setProfilsLoading(null);
+    }
+  }
+
+  async function handleAddObjectif() {
+    const nom = newObjectifNom.trim();
+    if (!nom) return;
+    setAddingObjectif(true);
+    try {
+      await createProfils([{ nom }]);
+      const res = await fetchProfils();
+      setProfils(res.profils);
+      setNewObjectifNom('');
+      setShowAddObjectif(false);
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    } finally {
+      setAddingObjectif(false);
     }
   }
 
@@ -185,6 +209,15 @@ export default function SettingsScreen() {
                 />
               </View>
             ))
+          )}
+          {profilsActifsCount < MAX_PROFILS_ACTIFS ? (
+            <TouchableOpacity style={styles.addObjectifBtn} onPress={() => setShowAddObjectif(true)}>
+              <Text style={styles.addObjectifBtnText}>+ Ajouter un objectif</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.row}>
+              <Text style={styles.hint}>Maximum de 2 objectifs actifs atteint</Text>
+            </View>
           )}
         </View>
 
@@ -303,6 +336,47 @@ export default function SettingsScreen() {
         </TouchableOpacity>
 
       </ScrollView>
+
+      <Modal
+        visible={showAddObjectif}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAddObjectif(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Ajouter un objectif</Text>
+            <TextInput
+              style={styles.input}
+              value={newObjectifNom}
+              onChangeText={setNewObjectifNom}
+              placeholder="Ex. Achat maison"
+              placeholderTextColor="#666"
+              autoFocus
+              returnKeyType="done"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => { setShowAddObjectif(false); setNewObjectifNom(''); }}
+                disabled={addingObjectif}
+              >
+                <Text style={styles.modalCancelText}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalConfirmBtn, !newObjectifNom.trim() && styles.saveBtnDisabled]}
+                onPress={handleAddObjectif}
+                disabled={!newObjectifNom.trim() || addingObjectif}
+              >
+                {addingObjectif
+                  ? <ActivityIndicator color="#fff" />
+                  : <Text style={styles.modalConfirmText}>Ajouter</Text>
+                }
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -343,4 +417,26 @@ const styles = StyleSheet.create({
   },
   saveBtnDisabled: { opacity: 0.5 },
   saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  addObjectifBtn: {
+    paddingHorizontal: 16, paddingVertical: 14,
+    borderTopWidth: 1, borderTopColor: '#2d2d4e',
+  },
+  addObjectifBtnText: { color: '#6c63ff', fontSize: 15, fontWeight: '600' },
+  modalOverlay: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center', justifyContent: 'center', padding: 24,
+  },
+  modalCard: {
+    width: '100%', backgroundColor: '#16213e', borderRadius: 16,
+    borderWidth: 1, borderColor: '#2d2d4e', padding: 20,
+  },
+  modalTitle: { color: '#fff', fontSize: 18, fontWeight: '700', marginBottom: 16 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16, gap: 12 },
+  modalCancelBtn: { paddingVertical: 12, paddingHorizontal: 16 },
+  modalCancelText: { color: '#888', fontSize: 15, fontWeight: '600' },
+  modalConfirmBtn: {
+    backgroundColor: '#6c63ff', borderRadius: 10,
+    paddingVertical: 12, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center',
+  },
+  modalConfirmText: { color: '#fff', fontSize: 15, fontWeight: '700' },
 });

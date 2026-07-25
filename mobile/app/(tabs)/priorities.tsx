@@ -85,12 +85,6 @@ export default function PrioritiesScreen() {
           )}
         </View>
         <Text style={styles.content}>{signal.content}</Text>
-        <Text style={styles.raison}>{signal.raison}</Text>
-        {signal.question && (
-          <View style={styles.questionBox}>
-            <Text style={styles.questionText}>❓ {signal.question}</Text>
-          </View>
-        )}
       </View>
     );
   }
@@ -184,11 +178,6 @@ const styles = StyleSheet.create({
     fontSize: 12, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10,
   },
   content:    { color: '#fff', fontSize: 17, lineHeight: 24, marginBottom: 8 },
-  raison:     { color: '#888', fontSize: 13, fontStyle: 'italic', marginBottom: 8 },
-  questionBox: {
-    backgroundColor: '#ffffff0d', borderRadius: 10, padding: 10, marginTop: 4,
-  },
-  questionText: { color: '#d1d5db', fontSize: 14 },
   emptyBox: { alignItems: 'center', marginTop: 60, paddingHorizontal: 32 },
   emptyIcon:  { fontSize: 64, marginBottom: 16 },
   emptyTitle: { fontSize: 20, fontWeight: '700', color: '#fff', marginBottom: 12 },

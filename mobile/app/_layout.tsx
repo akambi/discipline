@@ -31,6 +31,7 @@ function RootLayoutInner() {
         <Stack.Screen name="(tabs)"       options={{ headerShown: false }} />
         <Stack.Screen name="confirmation" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="suggestions-review" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="confirmer-contrainte" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="signal-checkin" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="cercle" options={{ headerShown: false, presentation: 'modal' }} />
       </Stack>

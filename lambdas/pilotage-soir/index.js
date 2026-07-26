@@ -1,5 +1,5 @@
 const { DynamoDBClient }                                                    = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, ScanCommand, QueryCommand, PutCommand }      = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, ScanCommand, QueryCommand, PutCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { v4: uuidv4 }                                                         = require('uuid');
 const { computeSignaux }                                                      = require('./computeSignaux');
 // Same code as lambdas/api/generateSuggestions.js — duplicated on purpose,
@@ -17,6 +17,15 @@ const TABLE_SUGGESTIONS = process.env.TABLE_SUGGESTIONS || 'discipline_task_sugg
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 
 const DEFAULT_TIMEZONE = 'America/Montreal';
+const CONTRAINTE_FRESHNESS_MS = 30 * 24 * 60 * 60 * 1000;
+
+// A contrainte only gates generation once it's actually stale — a profil
+// with no contrainte at all follows the existing unconditional behavior.
+function contrainteExpiree(profil) {
+  if (!profil.contrainte || !profil.contrainteDate) return false;
+  const age = Date.now() - new Date(profil.contrainteDate).getTime();
+  return age >= CONTRAINTE_FRESHNESS_MS;
+}
 
 // Same convention as lambdas/api/index.js and lambdas/push-morning/index.js.
 function getLocalDateString(timezone, dayOffset = 0) {
@@ -73,6 +82,26 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
   for (const profil of profils) {
     const hasActiveTask = tasks.some(t => t.profilLie === profil.profilId);
     if (hasActiveTask || pendingProfilIds.has(profil.profilId)) continue;
+
+    if (contrainteExpiree(profil)) {
+      // Don't regenerate against a stale contrainte — flag it for user
+      // confirmation instead, and don't rewrite the flag every scheduled
+      // run once it's already set.
+      if (!profil.besoinConfirmationContrainte) {
+        try {
+          await ddb.send(new UpdateCommand({
+            TableName: TABLE_PROFILS,
+            Key: { userId, profilId: profil.profilId },
+            UpdateExpression: 'SET besoinConfirmationContrainte = :true',
+            ExpressionAttributeValues: { ':true': true },
+          }));
+          console.log(`Contrainte périmée pour ${userId} / profil ${profil.profilId} — confirmation requise avant régénération`);
+        } catch (e) {
+          console.error(`Erreur mise à jour besoinConfirmationContrainte pour ${userId} / profil ${profil.profilId}:`, e);
+        }
+      }
+      continue;
+    }
 
     try {
       const suggestions = await generateSuggestions(profil);

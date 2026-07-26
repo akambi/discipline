@@ -9,19 +9,28 @@ import { createProfils, generateSuggestionsForProfil, Suggestion } from '../../l
 
 const MAX_OBJECTIFS = 2;
 
+interface ObjectifDraft {
+  nom: string;
+  contrainte: string;
+}
+
 export default function ObjectifsScreen() {
-  const [objectifs, setObjectifs] = useState<string[]>(['']);
+  const [objectifs, setObjectifs] = useState<ObjectifDraft[]>([{ nom: '', contrainte: '' }]);
   const [loading,   setLoading]   = useState(false);
 
-  const nonVides = objectifs.map(o => o.trim()).filter(Boolean);
+  const nonVides = objectifs.filter(o => o.nom.trim());
 
-  function updateObjectif(index: number, value: string) {
-    setObjectifs(prev => prev.map((o, i) => (i === index ? value : o)));
+  function updateNom(index: number, value: string) {
+    setObjectifs(prev => prev.map((o, i) => (i === index ? { ...o, nom: value } : o)));
+  }
+
+  function updateContrainte(index: number, value: string) {
+    setObjectifs(prev => prev.map((o, i) => (i === index ? { ...o, contrainte: value } : o)));
   }
 
   function addObjectif() {
     if (objectifs.length >= MAX_OBJECTIFS) return;
-    setObjectifs(prev => [...prev, '']);
+    setObjectifs(prev => [...prev, { nom: '', contrainte: '' }]);
   }
 
   function removeObjectif(index: number) {
@@ -32,7 +41,11 @@ export default function ObjectifsScreen() {
     if (nonVides.length === 0) return;
     setLoading(true);
     try {
-      const { profils } = await createProfils(nonVides.map(nom => ({ nom })));
+      const payload = nonVides.map(o => {
+        const contrainte = o.contrainte.trim();
+        return contrainte ? { nom: o.nom.trim(), contrainte } : { nom: o.nom.trim() };
+      });
+      const { profils } = await createProfils(payload);
 
       const allSuggestions: Suggestion[] = [];
       for (const p of profils) {
@@ -73,21 +86,33 @@ export default function ObjectifsScreen() {
             Un ou deux objectifs maximum — tu pourras les ajuster plus tard dans Réglages.
           </Text>
 
-          {objectifs.map((val, i) => (
-            <View key={i} style={styles.row}>
+          {objectifs.map((o, i) => (
+            <View key={i} style={styles.objectifBlock}>
+              <View style={styles.row}>
+                <TextInput
+                  style={styles.input}
+                  value={o.nom}
+                  onChangeText={t => updateNom(i, t)}
+                  placeholder="Ex. Achat maison"
+                  placeholderTextColor="#666"
+                  returnKeyType="done"
+                />
+                {objectifs.length > 1 && (
+                  <TouchableOpacity style={styles.removeBtn} onPress={() => removeObjectif(i)}>
+                    <Text style={styles.removeBtnText}>✕</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <Text style={styles.contrainteLabel}>Une contrainte qui te freine actuellement ? (optionnel)</Text>
               <TextInput
-                style={styles.input}
-                value={val}
-                onChangeText={t => updateObjectif(i, t)}
-                placeholder="Ex. Achat maison"
+                style={styles.contrainteInput}
+                value={o.contrainte}
+                onChangeText={t => updateContrainte(i, t)}
+                placeholder="Ex. Cote de crédit trop basse pour obtenir un financement"
                 placeholderTextColor="#666"
+                multiline
                 returnKeyType="done"
               />
-              {objectifs.length > 1 && (
-                <TouchableOpacity style={styles.removeBtn} onPress={() => removeObjectif(i)}>
-                  <Text style={styles.removeBtnText}>✕</Text>
-                </TouchableOpacity>
-              )}
             </View>
           ))}
 
@@ -123,7 +148,8 @@ const styles = StyleSheet.create({
   emoji:     { fontSize: 48, textAlign: 'center', marginBottom: 16 },
   title:     { fontSize: 24, fontWeight: '700', color: '#fff', textAlign: 'center', marginBottom: 12, lineHeight: 32 },
   subtitle:  { fontSize: 14, color: '#aaa', textAlign: 'center', marginBottom: 32, lineHeight: 20 },
-  row:       { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  objectifBlock: { marginBottom: 20 },
+  row:       { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
   input: {
     flex: 1, backgroundColor: '#16213e', color: '#fff',
     fontSize: 17, padding: 16, borderRadius: 12,
@@ -134,6 +160,12 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#2d2d4e', alignItems: 'center', justifyContent: 'center',
   },
   removeBtnText: { color: '#f87171', fontSize: 18 },
+  contrainteLabel: { color: '#888', fontSize: 13, marginBottom: 6 },
+  contrainteInput: {
+    backgroundColor: '#16213e', color: '#fff',
+    fontSize: 15, padding: 14, borderRadius: 12,
+    borderWidth: 1, borderColor: '#2d2d4e', minHeight: 50,
+  },
   addBtn:     { paddingVertical: 12, marginBottom: 24 },
   addBtnText: { color: '#6c63ff', fontSize: 15, fontWeight: '600' },
   btn: {

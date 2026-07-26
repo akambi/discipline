@@ -9,9 +9,21 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
+const CONTRAINTE_FRESHNESS_MS = 30 * 24 * 60 * 60 * 1000;
+
+function contrainteFraiche(profil) {
+  if (!profil.contrainte || !profil.contrainteDate) return false;
+  const age = Date.now() - new Date(profil.contrainteDate).getTime();
+  return age < CONTRAINTE_FRESHNESS_MS;
+}
+
 async function generateSuggestions(profil) {
+  const contrainteBlock = contrainteFraiche(profil)
+    ? `\n\nL'utilisateur fait face à la contrainte suivante actuellement : ${profil.contrainte}. Priorise des suggestions qui aident à lever cette contrainte spécifique.`
+    : '';
+
   const prompt = `Tu es un assistant de coaching comportemental. Voici un objectif (profil) actif de l'utilisateur, qui n'a actuellement aucune tâche active associée :
-${JSON.stringify({ nom: profil.nom, nonNegociables: profil.nonNegociables || [] }, null, 2)}
+${JSON.stringify({ nom: profil.nom, nonNegociables: profil.nonNegociables || [] }, null, 2)}${contrainteBlock}
 
 Propose entre 2 et 5 tâches concrètes et actionnables, cohérentes avec cet objectif, que l'utilisateur pourrait ajouter à sa liste de tâches.
 

@@ -145,6 +145,9 @@ export interface Profil {
   actif: boolean;
   priorite: number;
   nonNegociables: string[];
+  contrainte?: string;
+  contrainteDate?: string;
+  besoinConfirmationContrainte?: boolean;
 }
 
 export async function fetchProfils() {
@@ -154,7 +157,7 @@ export async function fetchProfils() {
   return data as { profils: Profil[] };
 }
 
-export async function createProfils(profils: { nom: string }[]) {
+export async function createProfils(profils: { nom: string; contrainte?: string }[]) {
   const res  = await apiFetch('/profils', {
     method: 'POST',
     body:   JSON.stringify({ profils }),
@@ -172,6 +175,16 @@ export async function setProfilActif(profilId: string, actif: boolean) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour objectif');
   return data;
+}
+
+export async function updateContrainte(profilId: string, contrainte: string) {
+  const res  = await apiFetch(`/profils/${profilId}/contrainte`, {
+    method: 'PATCH',
+    body:   JSON.stringify({ contrainte }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour de la contrainte');
+  return data as { success: boolean; profilId: string; contrainte: string; contrainteDate: string };
 }
 
 // ─── User settings ────────────────────────────────────────────────────────────

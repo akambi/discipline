@@ -8,7 +8,7 @@ import * as Notifications from 'expo-notifications';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../lib/auth';
-import { registerPushToken, fetchProfils, setProfilActif, createProfils, Profil, fetchMe, updateMe } from '../../lib/api';
+import { registerPushToken, fetchProfils, setProfilActif, createProfils, updateContrainte, Profil, fetchMe, updateMe } from '../../lib/api';
 
 const E164_RE = /^\+[1-9]\d{7,14}$/;
 const MAX_PROFILS_ACTIFS = 2;
@@ -43,6 +43,9 @@ export default function SettingsScreen() {
   const [showAddObjectif,        setShowAddObjectif]        = useState(false);
   const [newObjectifNom,         setNewObjectifNom]         = useState('');
   const [addingObjectif,         setAddingObjectif]         = useState(false);
+  const [editingContrainte,      setEditingContrainte]      = useState<Profil | null>(null);
+  const [contrainteText,         setContrainteText]         = useState('');
+  const [savingContrainte,       setSavingContrainte]       = useState(false);
 
   const profilsActifsCount = profils.filter(p => p.actif).length;
 
@@ -104,6 +107,28 @@ export default function SettingsScreen() {
       Alert.alert('Erreur', e.message);
     } finally {
       setProfilsLoading(null);
+    }
+  }
+
+  function openEditContrainte(profil: Profil) {
+    setEditingContrainte(profil);
+    setContrainteText(profil.contrainte ?? '');
+  }
+
+  async function handleSaveContrainte() {
+    if (!editingContrainte) return;
+    setSavingContrainte(true);
+    try {
+      const trimmed = contrainteText.trim();
+      await updateContrainte(editingContrainte.profilId, trimmed);
+      setProfils(prev => prev.map(p => p.profilId === editingContrainte.profilId
+        ? { ...p, contrainte: trimmed || undefined, contrainteDate: new Date().toISOString(), besoinConfirmationContrainte: false }
+        : p));
+      setEditingContrainte(null);
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    } finally {
+      setSavingContrainte(false);
     }
   }
 
@@ -195,18 +220,30 @@ export default function SettingsScreen() {
             </View>
           ) : (
             profils.map(profil => (
-              <View style={styles.row} key={profil.profilId}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>{profil.nom || profil.objectifEmotionnel || profil.profilId}</Text>
-                  <Text style={styles.hint}>{profil.actif ? 'Actif' : 'Inactif'}</Text>
+              <View style={styles.objectifRow} key={profil.profilId}>
+                <View style={styles.objectifRowMain}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.label}>{profil.nom || profil.objectifEmotionnel || profil.profilId}</Text>
+                    <Text style={styles.hint}>{profil.actif ? 'Actif' : 'Inactif'}</Text>
+                  </View>
+                  <Switch
+                    value={profil.actif}
+                    onValueChange={v => toggleProfilActif(profil, v)}
+                    disabled={profilsLoading === profil.profilId}
+                    trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
+                    thumbColor="#fff"
+                  />
                 </View>
-                <Switch
-                  value={profil.actif}
-                  onValueChange={v => toggleProfilActif(profil, v)}
-                  disabled={profilsLoading === profil.profilId}
-                  trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
-                  thumbColor="#fff"
-                />
+                <View style={styles.contrainteRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.contrainteHint}>
+                      {profil.contrainte ? profil.contrainte : 'Aucune contrainte renseignée'}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => openEditContrainte(profil)}>
+                    <Text style={styles.editContrainteBtn}>Modifier</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             ))
           )}
@@ -377,6 +414,47 @@ export default function SettingsScreen() {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={!!editingContrainte}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingContrainte(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Contrainte actuelle</Text>
+            <TextInput
+              style={[styles.input, styles.contrainteModalInput]}
+              value={contrainteText}
+              onChangeText={setContrainteText}
+              placeholder="Ex. Cote de crédit trop basse pour obtenir un financement"
+              placeholderTextColor="#666"
+              multiline
+              autoFocus
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setEditingContrainte(null)}
+                disabled={savingContrainte}
+              >
+                <Text style={styles.modalCancelText}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={handleSaveContrainte}
+                disabled={savingContrainte}
+              >
+                {savingContrainte
+                  ? <ActivityIndicator color="#fff" />
+                  : <Text style={styles.modalConfirmText}>Enregistrer</Text>
+                }
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -398,6 +476,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 14,
     borderTopWidth: 1, borderTopColor: '#2d2d4e',
   },
+  objectifRow: {
+    paddingHorizontal: 16, paddingVertical: 14,
+    borderTopWidth: 1, borderTopColor: '#2d2d4e',
+  },
+  objectifRowMain: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  contrainteRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginTop: 10, gap: 8,
+  },
+  contrainteHint: { color: '#666', fontSize: 13, lineHeight: 18 },
+  editContrainteBtn: { color: '#6c63ff', fontSize: 13, fontWeight: '600' },
+  contrainteModalInput: { minHeight: 80, textAlignVertical: 'top' },
   label:       { color: '#aaa', fontSize: 16, flex: 1 },
   value:       { color: '#fff', fontSize: 16, flexShrink: 1, textAlign: 'right', marginLeft: 8 },
   mono:        { fontVariant: ['tabular-nums'], fontSize: 12, color: '#555' },

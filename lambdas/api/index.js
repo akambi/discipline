@@ -411,9 +411,10 @@ async function handleCreateProfils(event, userId) {
   const now = new Date().toISOString();
 
   const items = nouveaux.map(p => {
-    const nom      = String(p.nom).trim();
-    const profilId = (p.profilId && String(p.profilId).trim()) || slugify(nom) || `profil_${Date.now()}`;
-    return {
+    const nom        = String(p.nom).trim();
+    const profilId   = (p.profilId && String(p.profilId).trim()) || slugify(nom) || `profil_${Date.now()}`;
+    const contrainte = String(p.contrainte || '').trim();
+    const item = {
       userId,
       profilId,
       nom,
@@ -423,6 +424,11 @@ async function handleCreateProfils(event, userId) {
       priorite:       nextPriorite++,
       createdAt:      now,
     };
+    if (contrainte) {
+      item.contrainte     = contrainte;
+      item.contrainteDate = now;
+    }
+    return item;
   });
 
   for (const item of items) {
@@ -468,6 +474,46 @@ async function handlePatchProfil(event, userId) {
   }));
 
   return respond(200, { success: true, profilId, actif });
+}
+
+// ─── PATCH /profils/:profilId/contrainte ───────────────────────────────────────
+
+async function handlePatchContrainte(event, userId) {
+  const path     = event.path || event.rawPath || '';
+  const segments = path.split('/').filter(Boolean);
+  const profilId = segments[segments.length - 2]; // .../profils/:profilId/contrainte
+  if (!profilId) return respond(400, { error: 'profilId requis' });
+
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+
+  const { contrainte } = body;
+  if (typeof contrainte !== 'string') {
+    return respond(400, { error: 'contrainte (chaîne, peut être vide) requise' });
+  }
+
+  const now = new Date().toISOString();
+
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_PROFILS,
+      Key: { userId, profilId },
+      ConditionExpression: 'attribute_exists(userId)',
+      UpdateExpression: 'SET contrainte = :c, contrainteDate = :d, besoinConfirmationContrainte = :f',
+      ExpressionAttributeValues: { ':c': contrainte.trim(), ':d': now, ':f': false },
+    }));
+  } catch (e) {
+    if (e.name === 'ConditionalCheckFailedException') {
+      return respond(404, { error: 'Profil introuvable' });
+    }
+    throw e;
+  }
+
+  return respond(200, { success: true, profilId, contrainte: contrainte.trim(), contrainteDate: now });
 }
 
 // ─── Suggestions de tâches ──────────────────────────────────────────────────────
@@ -666,6 +712,7 @@ exports.handler = async (event) => {
   if (method === 'GET'  && path.endsWith('/profils'))                return handleGetProfils(userId);
   if (method === 'POST' && path.endsWith('/profils'))                return handleCreateProfils(event, userId);
   if (method === 'PATCH' && path.match(/\/profils\/[^/]+$/))         return handlePatchProfil(event, userId);
+  if (method === 'PATCH' && path.match(/\/profils\/[^/]+\/contrainte$/)) return handlePatchContrainte(event, userId);
   if (method === 'GET'  && path.endsWith('/users/me'))               return handleGetMe(userId);
   if (method === 'PATCH' && path.endsWith('/users/me'))              return handlePatchMe(event, userId);
   if (method === 'POST' && path.endsWith('/priorities/confirm'))     return handleConfirmPriorities(event, userId);

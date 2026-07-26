@@ -36,6 +36,7 @@ export default function PrioritiesScreen() {
   const [pendingSuggestions, setPendingSuggestions] = useState<Suggestion[]>([]);
   const [profilNoms,         setProfilNoms]         = useState<Record<string, string>>({});
   const [cercleUnseen,       setCercleUnseen]       = useState(false);
+  const [contrainteAConfirmer, setContrainteAConfirmer] = useState<{ profilId: string; nom: string }[]>([]);
 
   async function load() {
     try {
@@ -52,6 +53,11 @@ export default function PrioritiesScreen() {
       setProfilNoms(Object.fromEntries(
         profilRes.profils.map(p => [p.profilId, p.nom ?? p.objectifEmotionnel ?? p.profilId])
       ));
+      setContrainteAConfirmer(
+        profilRes.profils
+          .filter(p => p.besoinConfirmationContrainte)
+          .map(p => ({ profilId: p.profilId, nom: p.nom ?? p.objectifEmotionnel ?? p.profilId }))
+      );
       setCercleUnseen(cercleRes.hasUnseen);
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
@@ -126,6 +132,18 @@ export default function PrioritiesScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#6c63ff" />
           }
         >
+          {contrainteAConfirmer.map(({ profilId, nom }) => (
+            <TouchableOpacity
+              key={profilId}
+              style={styles.contrainteBanner}
+              onPress={() => router.push({ pathname: '/confirmer-contrainte', params: { profilId } })}
+            >
+              <Text style={styles.contrainteBannerText}>
+                🤔 Ta situation a-t-elle changé pour {nom} ?
+              </Text>
+            </TouchableOpacity>
+          ))}
+
           {[...new Set(pendingSuggestions.map(s => s.profilId))].map(profilId => (
             <TouchableOpacity
               key={profilId}
@@ -185,6 +203,11 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#4c1d95',
   },
   suggestionBannerText: { color: '#c4b5fd', fontSize: 14, lineHeight: 20 },
+  contrainteBanner: {
+    backgroundColor: '#3a2a12', borderRadius: 12, padding: 14, marginBottom: 14,
+    borderWidth: 1, borderColor: '#78350f',
+  },
+  contrainteBannerText: { color: '#fbbf24', fontSize: 14, lineHeight: 20 },
   card: {
     borderRadius: 16, padding: 18, marginBottom: 14,
     borderWidth: 1, borderColor: '#ffffff15',

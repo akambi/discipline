@@ -2,7 +2,7 @@
 
 const jwt = require('jsonwebtoken');
 const { DynamoDBClient }                                              = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, QueryCommand, GetCommand, UpdateCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, QueryCommand, GetCommand, UpdateCommand, PutCommand, DeleteCommand } = require('@aws-sdk/lib-dynamodb');
 const { LambdaClient, InvokeCommand }                                 = require('@aws-sdk/client-lambda');
 const { v4: uuidv4 }                                                  = require('uuid');
 // Same code as lambdas/pilotage-soir/generateSuggestions.js — duplicated
@@ -28,7 +28,7 @@ const lambda = new LambdaClient({ region: REGION });
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
@@ -261,6 +261,10 @@ async function handleGetMe(userId) {
     heureNotifConfirmation: user.heureNotifConfirmation || DEFAULT_HEURE_NOTIF_CONFIRMATION,
     heureRappelSignal:      user.heureRappelSignal      || DEFAULT_HEURE_RAPPEL_SIGNAL,
     phoneNumber:            user.phoneNumber            || null,
+    notifMatinActive:        user.notifMatinActive        !== false,
+    notifMidiActive:         user.notifMidiActive         !== false,
+    notifSoirActive:         user.notifSoirActive         !== false,
+    notifConfirmationActive: user.notifConfirmationActive !== false,
   });
 }
 
@@ -274,7 +278,10 @@ async function handlePatchMe(event, userId) {
     return respond(400, { error: 'Corps JSON invalide' });
   }
 
-  const { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber } = body;
+  const {
+    heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber,
+    notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
+  } = body;
 
   for (const [key, val] of Object.entries({ heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal })) {
     if (val !== undefined && !HHMM_RE.test(val)) {
@@ -284,8 +291,16 @@ async function handlePatchMe(event, userId) {
   if (phoneNumber !== undefined && phoneNumber !== null && !E164_RE.test(phoneNumber)) {
     return respond(400, { error: 'phoneNumber doit être au format E.164 (ex: +15145551234)' });
   }
+  for (const [key, val] of Object.entries({ notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive })) {
+    if (val !== undefined && typeof val !== 'boolean') {
+      return respond(400, { error: `${key} doit être un booléen` });
+    }
+  }
 
-  const fields = { heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber };
+  const fields = {
+    heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber,
+    notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
+  };
   const setExpr = [];
   const exprValues = {};
 
@@ -474,6 +489,31 @@ async function handlePatchProfil(event, userId) {
   }));
 
   return respond(200, { success: true, profilId, actif });
+}
+
+// ─── DELETE /profils/:profilId ─────────────────────────────────────────────────
+
+async function handleDeleteProfil(event, userId) {
+  const path     = event.path || event.rawPath || '';
+  const profilId = path.split('/').filter(Boolean).pop();
+  if (!profilId) return respond(400, { error: 'profilId requis' });
+
+  // discipline_tasks keeps its profilLie field untouched — only the profil
+  // item itself is removed here, never the tasks that reference it.
+  try {
+    await ddb.send(new DeleteCommand({
+      TableName: TABLE_PROFILS,
+      Key: { userId, profilId },
+      ConditionExpression: 'attribute_exists(userId)',
+    }));
+  } catch (e) {
+    if (e.name === 'ConditionalCheckFailedException') {
+      return respond(404, { error: 'Profil introuvable' });
+    }
+    throw e;
+  }
+
+  return respond(200, { success: true, profilId });
 }
 
 // ─── PATCH /profils/:profilId/contrainte ───────────────────────────────────────
@@ -750,6 +790,7 @@ exports.handler = async (event) => {
   if (method === 'GET'  && path.endsWith('/profils'))                return handleGetProfils(userId);
   if (method === 'POST' && path.endsWith('/profils'))                return handleCreateProfils(event, userId);
   if (method === 'PATCH' && path.match(/\/profils\/[^/]+$/))         return handlePatchProfil(event, userId);
+  if (method === 'DELETE' && path.match(/\/profils\/[^/]+$/))        return handleDeleteProfil(event, userId);
   if (method === 'PATCH' && path.match(/\/profils\/[^/]+\/contrainte$/)) return handlePatchContrainte(event, userId);
   if (method === 'GET'  && path.endsWith('/users/me'))               return handleGetMe(userId);
   if (method === 'PATCH' && path.endsWith('/users/me'))              return handlePatchMe(event, userId);

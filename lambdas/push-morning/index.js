@@ -80,6 +80,7 @@ exports.handler = async () => {
     const tz              = user.timezone || 'America/Montreal';
     const heureNotifMatin = user.heureNotifMatin || DEFAULT_HEURE_NOTIF_MATIN;
 
+    if (user.notifMatinActive === false) continue;
     if (!isWithinWindow(getLocalHHMM(tz), heureNotifMatin)) continue;
 
     // Skip if already sent today

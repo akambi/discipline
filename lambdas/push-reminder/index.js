@@ -70,6 +70,7 @@ exports.handler = async () => {
     const tz                = user.timezone || 'America/Montreal';
     const heureRappelSignal = user.heureRappelSignal || DEFAULT_HEURE_RAPPEL_SIGNAL;
 
+    if (user.notifMidiActive === false) continue;
     if (!isWithinWindow(getLocalHHMM(tz), heureRappelSignal)) continue;
 
     const localDate = getLocalDateString(tz);

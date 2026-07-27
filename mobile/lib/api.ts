@@ -153,7 +153,7 @@ export interface Profil {
 export async function fetchProfils() {
   const res  = await apiFetch('/profils');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement objectifs');
+  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement des réalisations');
   return data as { profils: Profil[] };
 }
 
@@ -163,7 +163,7 @@ export async function createProfils(profils: { nom: string; contrainte?: string 
     body:   JSON.stringify({ profils }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur création des objectifs');
+  if (!res.ok) throw new Error(data.error ?? 'Erreur création des réalisations');
   return data as { success: boolean; profils: Profil[] };
 }
 
@@ -173,8 +173,15 @@ export async function setProfilActif(profilId: string, actif: boolean) {
     body:   JSON.stringify({ actif }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour objectif');
+  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour de la réalisation');
   return data;
+}
+
+export async function deleteProfil(profilId: string) {
+  const res  = await apiFetch(`/profils/${profilId}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur suppression de la réalisation');
+  return data as { success: boolean; profilId: string };
 }
 
 export async function updateContrainte(profilId: string, contrainte: string) {
@@ -199,6 +206,10 @@ export interface UserProfile {
   heureNotifConfirmation: string;
   heureRappelSignal: string;
   phoneNumber: string | null;
+  notifMatinActive: boolean;
+  notifMidiActive: boolean;
+  notifSoirActive: boolean;
+  notifConfirmationActive: boolean;
 }
 
 export async function fetchMe() {
@@ -214,6 +225,10 @@ export async function updateMe(patch: {
   heureNotifConfirmation?: string;
   heureRappelSignal?: string;
   phoneNumber?: string | null;
+  notifMatinActive?: boolean;
+  notifMidiActive?: boolean;
+  notifSoirActive?: boolean;
+  notifConfirmationActive?: boolean;
 }) {
   const res  = await apiFetch('/users/me', {
     method: 'PATCH',

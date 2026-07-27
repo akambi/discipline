@@ -63,7 +63,7 @@ export default function ObjectifsScreen() {
         router.replace('/(tabs)/');
       }
     } catch (e: any) {
-      Alert.alert('Erreur', e.message ?? 'Impossible de créer tes objectifs');
+      Alert.alert('Erreur', e.message ?? 'Impossible de créer tes réalisations');
     } finally {
       setLoading(false);
     }
@@ -83,7 +83,7 @@ export default function ObjectifsScreen() {
           <Text style={styles.emoji}>🎯</Text>
           <Text style={styles.title}>Quelle réalisation te rendrait le plus fier dans les prochains mois ?</Text>
           <Text style={styles.subtitle}>
-            Un ou deux objectifs maximum — tu pourras les ajuster plus tard dans Réglages.
+            Une ou deux réalisations maximum — tu pourras les ajuster plus tard dans Réglages.
           </Text>
 
           {objectifs.map((o, i) => (
@@ -118,7 +118,7 @@ export default function ObjectifsScreen() {
 
           {objectifs.length < MAX_OBJECTIFS && (
             <TouchableOpacity style={styles.addBtn} onPress={addObjectif}>
-              <Text style={styles.addBtnText}>+ Ajouter un objectif</Text>
+              <Text style={styles.addBtnText}>+ Ajouter une réalisation</Text>
             </TouchableOpacity>
           )}
 

@@ -1,14 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity, TextInput, Alert, Platform, Modal,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Notifications from 'expo-notifications';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../lib/auth';
-import { registerPushToken, fetchProfils, setProfilActif, createProfils, updateContrainte, Profil, fetchMe, updateMe } from '../../lib/api';
+import { fetchProfils, deleteProfil, createProfils, updateContrainte, Profil, fetchMe, updateMe } from '../../lib/api';
 
 const E164_RE = /^\+[1-9]\d{7,14}$/;
 const MAX_PROFILS_ACTIFS = 2;
@@ -25,11 +24,10 @@ function dateToHHMM(d: Date): string {
 }
 
 type NotifTimeKey = 'heureNotifMatin' | 'heureNotifSoir' | 'heureNotifConfirmation' | 'heureRappelSignal';
+type NotifActiveKey = 'notifMatinActive' | 'notifMidiActive' | 'notifSoirActive' | 'notifConfirmationActive';
 
 export default function SettingsScreen() {
   const { user, signOut } = useAuth();
-  const [notifEnabled,  setNotifEnabled]  = useState(false);
-  const [notifLoading,  setNotifLoading]  = useState(false);
   const [profils,       setProfils]       = useState<Profil[]>([]);
   const [profilsLoading, setProfilsLoading] = useState<string | null>(null);
 
@@ -40,6 +38,10 @@ export default function SettingsScreen() {
   const [phoneNumber,            setPhoneNumber]            = useState('');
   const [openPicker,             setOpenPicker]             = useState<NotifTimeKey | null>(null);
   const [savingSchedule,         setSavingSchedule]         = useState(false);
+  const [notifMatinActive,        setNotifMatinActive]        = useState(true);
+  const [notifMidiActive,         setNotifMidiActive]         = useState(true);
+  const [notifSoirActive,         setNotifSoirActive]         = useState(true);
+  const [notifConfirmationActive, setNotifConfirmationActive] = useState(true);
   const [showAddObjectif,        setShowAddObjectif]        = useState(false);
   const [newObjectifNom,         setNewObjectifNom]         = useState('');
   const [addingObjectif,         setAddingObjectif]         = useState(false);
@@ -47,13 +49,7 @@ export default function SettingsScreen() {
   const [contrainteText,         setContrainteText]         = useState('');
   const [savingContrainte,       setSavingContrainte]       = useState(false);
 
-  const profilsActifsCount = profils.filter(p => p.actif).length;
-
-  useEffect(() => {
-    Notifications.getPermissionsAsync().then(({ status }) => {
-      setNotifEnabled(status === 'granted');
-    });
-  }, []);
+  const profilsActifsCount = profils.length;
 
   useFocusEffect(useCallback(() => {
     fetchProfils().then(res => setProfils(res.profils)).catch(() => {});
@@ -63,6 +59,10 @@ export default function SettingsScreen() {
       setHeureNotifConfirmation(me.heureNotifConfirmation);
       setHeureRappelSignal(me.heureRappelSignal);
       setPhoneNumber(me.phoneNumber ?? '');
+      setNotifMatinActive(me.notifMatinActive);
+      setNotifMidiActive(me.notifMidiActive);
+      setNotifSoirActive(me.notifSoirActive);
+      setNotifConfirmationActive(me.notifConfirmationActive);
     }).catch(() => {});
   }, []));
 
@@ -98,11 +98,23 @@ export default function SettingsScreen() {
     }
   }
 
-  async function toggleProfilActif(profil: Profil, value: boolean) {
+  function confirmDeleteProfil(profil: Profil) {
+    const nom = profil.nom || profil.objectifEmotionnel || profil.profilId;
+    Alert.alert(
+      'Supprimer cette réalisation ?',
+      `"${nom}" sera supprimée définitivement. Les tâches déjà créées ne seront pas affectées.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Supprimer', style: 'destructive', onPress: () => handleDeleteProfil(profil) },
+      ],
+    );
+  }
+
+  async function handleDeleteProfil(profil: Profil) {
     setProfilsLoading(profil.profilId);
     try {
-      await setProfilActif(profil.profilId, value);
-      setProfils(prev => prev.map(p => p.profilId === profil.profilId ? { ...p, actif: value } : p));
+      await deleteProfil(profil.profilId);
+      setProfils(prev => prev.filter(p => p.profilId !== profil.profilId));
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
     } finally {
@@ -149,30 +161,41 @@ export default function SettingsScreen() {
     }
   }
 
-  async function toggleNotifications(value: boolean) {
-    setNotifLoading(true);
-    try {
-      if (value) {
-        const { status } = await Notifications.requestPermissionsAsync();
-        if (status !== 'granted') {
-          Alert.alert(
-            'Notifications désactivées',
-            'Active les notifications dans Réglages > Pilotage.',
-          );
-          setNotifLoading(false);
-          return;
-        }
-        const tokenData = await Notifications.getExpoPushTokenAsync();
-        await registerPushToken(tokenData.data, user?.timezone ?? 'America/Montreal');
-        setNotifEnabled(true);
-      } else {
-        setNotifEnabled(false);
-      }
-    } catch (e: any) {
+  const NOTIF_ACTIVE_SETTERS: Record<NotifActiveKey, (v: boolean) => void> = {
+    notifMatinActive:        setNotifMatinActive,
+    notifMidiActive:         setNotifMidiActive,
+    notifSoirActive:         setNotifSoirActive,
+    notifConfirmationActive: setNotifConfirmationActive,
+  };
+
+  function applyNotifActive(key: NotifActiveKey, value: boolean) {
+    NOTIF_ACTIVE_SETTERS[key](value);
+    updateMe({ [key]: value }).catch((e: any) => {
+      NOTIF_ACTIVE_SETTERS[key](!value); // revert on failure
       Alert.alert('Erreur', e.message);
-    } finally {
-      setNotifLoading(false);
+    });
+  }
+
+  function toggleNotifActive(key: NotifActiveKey, value: boolean) {
+    if (!value) {
+      const current: Record<NotifActiveKey, boolean> = {
+        notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
+      };
+      const allOff = (Object.keys(current) as NotifActiveKey[])
+        .every(k => (k === key ? value : current[k]) === false);
+      if (allOff) {
+        Alert.alert(
+          'Tout désactiver ?',
+          'Sans aucun rappel actif, Discipline ne pourra plus t\'aider à rester concentré sur tes réalisations. Es-tu sûr de vouloir tout désactiver ?',
+          [
+            { text: 'Annuler', style: 'cancel' },
+            { text: 'Confirmer', style: 'destructive', onPress: () => applyNotifActive(key, value) },
+          ],
+        );
+        return;
+      }
     }
+    applyNotifActive(key, value);
   }
 
   async function handleSignOut() {
@@ -211,12 +234,12 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* Objectifs */}
+        {/* Réalisations */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Objectifs</Text>
+          <Text style={styles.sectionTitle}>Réalisations</Text>
           {profils.length === 0 ? (
             <View style={styles.row}>
-              <Text style={styles.hint}>Aucun objectif — capture des tâches pour en créer un plus tard.</Text>
+              <Text style={styles.hint}>Aucune réalisation — capture des tâches pour en créer une plus tard.</Text>
             </View>
           ) : (
             profils.map(profil => (
@@ -224,15 +247,16 @@ export default function SettingsScreen() {
                 <View style={styles.objectifRowMain}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.label}>{profil.nom || profil.objectifEmotionnel || profil.profilId}</Text>
-                    <Text style={styles.hint}>{profil.actif ? 'Actif' : 'Inactif'}</Text>
                   </View>
-                  <Switch
-                    value={profil.actif}
-                    onValueChange={v => toggleProfilActif(profil, v)}
+                  <TouchableOpacity
+                    onPress={() => confirmDeleteProfil(profil)}
                     disabled={profilsLoading === profil.profilId}
-                    trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
-                    thumbColor="#fff"
-                  />
+                  >
+                    {profilsLoading === profil.profilId
+                      ? <ActivityIndicator color="#f87171" size="small" />
+                      : <Text style={styles.deleteObjectifBtn}>Supprimer</Text>
+                    }
+                  </TouchableOpacity>
                 </View>
                 <View style={styles.contrainteRow}>
                   <View style={{ flex: 1 }}>
@@ -249,11 +273,11 @@ export default function SettingsScreen() {
           )}
           {profilsActifsCount < MAX_PROFILS_ACTIFS ? (
             <TouchableOpacity style={styles.addObjectifBtn} onPress={() => setShowAddObjectif(true)}>
-              <Text style={styles.addObjectifBtnText}>+ Ajouter un objectif</Text>
+              <Text style={styles.addObjectifBtnText}>+ Ajouter une réalisation</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.row}>
-              <Text style={styles.hint}>Maximum de 2 objectifs actifs atteint</Text>
+              <Text style={styles.hint}>Maximum de 2 réalisations actives atteint</Text>
             </View>
           )}
         </View>
@@ -262,23 +286,24 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Notifications</Text>
           <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Push activées</Text>
-              <Text style={styles.hint}>Matin : priorités — Midi : signal critique — Soir : lendemain — 18h : confirmation</Text>
-            </View>
-            <Switch
-              value={notifEnabled}
-              onValueChange={toggleNotifications}
-              disabled={notifLoading}
-              trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
-              thumbColor="#fff"
-            />
+            <Text style={styles.hint}>Active ou désactive chaque rappel individuellement, et ajuste son heure.</Text>
           </View>
 
-          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureNotifMatin' ? null : 'heureNotifMatin')}>
-            <Text style={styles.label}>Rappel du matin</Text>
-            <Text style={styles.value}>{heureNotifMatin}</Text>
-          </TouchableOpacity>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Rappel du matin</Text>
+            </View>
+            <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureNotifMatin' ? null : 'heureNotifMatin')}>
+              <Text style={styles.value}>{heureNotifMatin}</Text>
+            </TouchableOpacity>
+            <Switch
+              value={notifMatinActive}
+              onValueChange={v => toggleNotifActive('notifMatinActive', v)}
+              trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
+              thumbColor="#fff"
+              style={styles.notifSwitch}
+            />
+          </View>
           {openPicker === 'heureNotifMatin' && (
             <DateTimePicker
               value={hhmmToDate(heureNotifMatin)}
@@ -288,10 +313,21 @@ export default function SettingsScreen() {
             />
           )}
 
-          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureNotifSoir' ? null : 'heureNotifSoir')}>
-            <Text style={styles.label}>Annonce du soir</Text>
-            <Text style={styles.value}>{heureNotifSoir}</Text>
-          </TouchableOpacity>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Annonce du soir</Text>
+            </View>
+            <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureNotifSoir' ? null : 'heureNotifSoir')}>
+              <Text style={styles.value}>{heureNotifSoir}</Text>
+            </TouchableOpacity>
+            <Switch
+              value={notifSoirActive}
+              onValueChange={v => toggleNotifActive('notifSoirActive', v)}
+              trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
+              thumbColor="#fff"
+              style={styles.notifSwitch}
+            />
+          </View>
           {openPicker === 'heureNotifSoir' && (
             <DateTimePicker
               value={hhmmToDate(heureNotifSoir)}
@@ -301,10 +337,21 @@ export default function SettingsScreen() {
             />
           )}
 
-          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureNotifConfirmation' ? null : 'heureNotifConfirmation')}>
-            <Text style={styles.label}>Confirmation de fin de journée</Text>
-            <Text style={styles.value}>{heureNotifConfirmation}</Text>
-          </TouchableOpacity>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Confirmation de fin de journée</Text>
+            </View>
+            <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureNotifConfirmation' ? null : 'heureNotifConfirmation')}>
+              <Text style={styles.value}>{heureNotifConfirmation}</Text>
+            </TouchableOpacity>
+            <Switch
+              value={notifConfirmationActive}
+              onValueChange={v => toggleNotifActive('notifConfirmationActive', v)}
+              trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
+              thumbColor="#fff"
+              style={styles.notifSwitch}
+            />
+          </View>
           {openPicker === 'heureNotifConfirmation' && (
             <DateTimePicker
               value={hhmmToDate(heureNotifConfirmation)}
@@ -314,10 +361,21 @@ export default function SettingsScreen() {
             />
           )}
 
-          <TouchableOpacity style={styles.row} onPress={() => setOpenPicker(openPicker === 'heureRappelSignal' ? null : 'heureRappelSignal')}>
-            <Text style={styles.label}>Rappel du signal critique (midi)</Text>
-            <Text style={styles.value}>{heureRappelSignal}</Text>
-          </TouchableOpacity>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Rappel du signal critique (midi)</Text>
+            </View>
+            <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureRappelSignal' ? null : 'heureRappelSignal')}>
+              <Text style={styles.value}>{heureRappelSignal}</Text>
+            </TouchableOpacity>
+            <Switch
+              value={notifMidiActive}
+              onValueChange={v => toggleNotifActive('notifMidiActive', v)}
+              trackColor={{ false: '#2d2d4e', true: '#6c63ff' }}
+              thumbColor="#fff"
+              style={styles.notifSwitch}
+            />
+          </View>
           {openPicker === 'heureRappelSignal' && (
             <DateTimePicker
               value={hhmmToDate(heureRappelSignal)}
@@ -382,7 +440,7 @@ export default function SettingsScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Ajouter un objectif</Text>
+            <Text style={styles.modalTitle}>Ajouter une réalisation</Text>
             <TextInput
               style={styles.input}
               value={newObjectifNom}
@@ -487,6 +545,8 @@ const styles = StyleSheet.create({
   },
   contrainteHint: { color: '#666', fontSize: 13, lineHeight: 18 },
   editContrainteBtn: { color: '#6c63ff', fontSize: 13, fontWeight: '600' },
+  deleteObjectifBtn: { color: '#f87171', fontSize: 13, fontWeight: '600' },
+  notifSwitch: { marginLeft: 12 },
   contrainteModalInput: { minHeight: 80, textAlignVertical: 'top' },
   label:       { color: '#aaa', fontSize: 16, flex: 1 },
   value:       { color: '#fff', fontSize: 16, flexShrink: 1, textAlign: 'right', marginLeft: 8 },

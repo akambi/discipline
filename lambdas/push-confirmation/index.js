@@ -106,6 +106,7 @@ async function handleScheduled() {
     const tz = user.timezone || 'America/Montreal';
     const heureNotifConfirmation = user.heureNotifConfirmation || DEFAULT_HEURE_NOTIF_CONFIRMATION;
 
+    if (user.notifConfirmationActive === false) continue;
     if (!isWithinWindow(getLocalHHMM(tz), heureNotifConfirmation)) continue;
 
     const localDate = getLocalDateString(tz);

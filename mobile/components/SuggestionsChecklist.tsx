@@ -10,9 +10,9 @@ interface Props {
 }
 
 // Shared between the onboarding suggestions step and the Priorities review
-// screen. Unchecked items are left as-is (statut stays "pending") rather than
-// force-rejected — simpler than round-tripping a reject call per item, and
-// they can still be picked up in a later review.
+// screen. Checked items are accepted; unchecked items are explicitly
+// rejected so they don't linger as "pending" and keep resurfacing the
+// "new ideas" banner on every future load.
 export default function SuggestionsChecklist({ suggestions, profilNoms, submitLabel, onDone }: Props) {
   const [checked, setChecked] = useState<Record<string, boolean>>(
     () => Object.fromEntries(suggestions.map(s => [s.suggestionId, true]))
@@ -24,13 +24,16 @@ export default function SuggestionsChecklist({ suggestions, profilNoms, submitLa
   }
 
   async function handleSubmit() {
-    const selected = suggestions.filter(s => checked[s.suggestionId]);
-    if (selected.length === 0) { onDone(); return; }
+    const selected   = suggestions.filter(s => checked[s.suggestionId]);
+    const unselected = suggestions.filter(s => !checked[s.suggestionId]);
 
     setSubmitting(true);
     try {
       for (const s of selected) {
         await respondToSuggestion(s.suggestionId, true);
+      }
+      for (const s of unselected) {
+        await respondToSuggestion(s.suggestionId, false);
       }
       onDone();
     } catch (e: any) {

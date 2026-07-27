@@ -17,13 +17,18 @@ function contrainteFraiche(profil) {
   return age < CONTRAINTE_FRESHNESS_MS;
 }
 
-async function generateSuggestions(profil) {
+async function generateSuggestions(profil, tachesCompletees = [], suggestionsExistantes = []) {
   const contrainteBlock = contrainteFraiche(profil)
     ? `\n\nL'utilisateur fait face à la contrainte suivante actuellement : ${profil.contrainte}. Priorise des suggestions qui aident à lever cette contrainte spécifique.`
     : '';
 
+  const historique = [...tachesCompletees, ...suggestionsExistantes];
+  const historiqueBlock = historique.length > 0
+    ? `\n\nVoici les tâches déjà complétées ou déjà suggérées pour cet objectif -- ne propose jamais de suggestion équivalente ou trop similaire à celles-ci :\n${historique.map(c => `- ${c}`).join('\n')}`
+    : '';
+
   const prompt = `Tu es un assistant de coaching comportemental. Voici un objectif (profil) actif de l'utilisateur, qui n'a actuellement aucune tâche active associée :
-${JSON.stringify({ nom: profil.nom, nonNegociables: profil.nonNegociables || [] }, null, 2)}${contrainteBlock}
+${JSON.stringify({ nom: profil.nom, nonNegociables: profil.nonNegociables || [] }, null, 2)}${contrainteBlock}${historiqueBlock}
 
 Propose entre 2 et 5 tâches concrètes et actionnables, cohérentes avec cet objectif, que l'utilisateur pourrait ajouter à sa liste de tâches.
 

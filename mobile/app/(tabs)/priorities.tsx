@@ -72,9 +72,8 @@ export default function PrioritiesScreen() {
   async function handleRecalculate() {
     setRecalculating(true);
     try {
-      const res = await recalculatePriorities();
-      setSignaux(res.signaux);
-      setEmpty(res.signaux.length === 0);
+      await recalculatePriorities();
+      await load();
     } catch (e: any) {
       Alert.alert('Erreur recalcul', e.message);
     } finally {

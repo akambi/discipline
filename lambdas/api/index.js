@@ -518,6 +518,39 @@ async function handlePatchContrainte(event, userId) {
 
 // ─── Suggestions de tâches ──────────────────────────────────────────────────────
 
+const HISTORIQUE_SUGGESTIONS_LIMIT = 20;
+
+// Most recently completed tasks for this profil, so the prompt can avoid
+// re-suggesting something the user already did.
+async function getTachesCompletees(userId, profilId) {
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_TASKS,
+    KeyConditionExpression: 'userId = :uid',
+    FilterExpression: 'profilLie = :pid AND #s = :complete',
+    ExpressionAttributeNames: { '#s': 'statut' },
+    ExpressionAttributeValues: { ':uid': userId, ':pid': profilId, ':complete': 'complete' },
+  }));
+  return (res.Items || [])
+    .sort((a, b) => (b.dateCompletion || '').localeCompare(a.dateCompletion || ''))
+    .slice(0, HISTORIQUE_SUGGESTIONS_LIMIT)
+    .map(t => t.content);
+}
+
+// Most recent suggestions already made for this profil (any statut), so the
+// prompt can avoid repeating an equivalent suggestion.
+async function getSuggestionsExistantes(userId, profilId) {
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_SUGGESTIONS,
+    KeyConditionExpression: 'userId = :uid',
+    FilterExpression: 'profilId = :pid',
+    ExpressionAttributeValues: { ':uid': userId, ':pid': profilId },
+  }));
+  return (res.Items || [])
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+    .slice(0, HISTORIQUE_SUGGESTIONS_LIMIT)
+    .map(s => s.content);
+}
+
 // ─── POST /profils/:profilId/suggestions ───────────────────────────────────────
 
 async function handleGenerateSuggestions(event, userId) {
@@ -532,9 +565,14 @@ async function handleGenerateSuggestions(event, userId) {
   }));
   if (!profilRes.Item) return respond(404, { error: 'Profil introuvable' });
 
+  const [tachesCompletees, suggestionsExistantes] = await Promise.all([
+    getTachesCompletees(userId, profilId),
+    getSuggestionsExistantes(userId, profilId),
+  ]);
+
   let suggestions;
   try {
-    suggestions = await generateSuggestions(profilRes.Item);
+    suggestions = await generateSuggestions(profilRes.Item, tachesCompletees, suggestionsExistantes);
   } catch (e) {
     console.error(`Erreur génération suggestions pour ${userId}/${profilId}:`, e);
     return respond(500, { error: 'Erreur lors de la génération des suggestions' });

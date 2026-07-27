@@ -70,6 +70,39 @@ async function getPendingSuggestionProfilIds(userId) {
   return new Set((res.Items || []).map(s => s.profilId));
 }
 
+const HISTORIQUE_SUGGESTIONS_LIMIT = 20;
+
+// Most recently completed tasks for this profil, so the prompt can avoid
+// re-suggesting something the user already did.
+async function getTachesCompletees(userId, profilId) {
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_TASKS,
+    KeyConditionExpression: 'userId = :uid',
+    FilterExpression: 'profilLie = :pid AND #s = :complete',
+    ExpressionAttributeNames: { '#s': 'statut' },
+    ExpressionAttributeValues: { ':uid': userId, ':pid': profilId, ':complete': 'complete' },
+  }));
+  return (res.Items || [])
+    .sort((a, b) => (b.dateCompletion || '').localeCompare(a.dateCompletion || ''))
+    .slice(0, HISTORIQUE_SUGGESTIONS_LIMIT)
+    .map(t => t.content);
+}
+
+// Most recent suggestions already made for this profil (any statut), so the
+// prompt can avoid repeating an equivalent suggestion.
+async function getSuggestionsExistantes(userId, profilId) {
+  const res = await ddb.send(new QueryCommand({
+    TableName: TABLE_SUGGESTIONS,
+    KeyConditionExpression: 'userId = :uid',
+    FilterExpression: 'profilId = :pid',
+    ExpressionAttributeValues: { ':uid': userId, ':pid': profilId },
+  }));
+  return (res.Items || [])
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+    .slice(0, HISTORIQUE_SUGGESTIONS_LIMIT)
+    .map(s => s.content);
+}
+
 // For each active profil with no active task and no pending suggestion
 // already awaiting the user's response, generate fresh suggestions. Runs
 // before the "nothing to prioritize" early-return below so it still fires
@@ -104,7 +137,11 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
     }
 
     try {
-      const suggestions = await generateSuggestions(profil);
+      const [tachesCompletees, suggestionsExistantes] = await Promise.all([
+        getTachesCompletees(userId, profil.profilId),
+        getSuggestionsExistantes(userId, profil.profilId),
+      ]);
+      const suggestions = await generateSuggestions(profil, tachesCompletees, suggestionsExistantes);
       const now = new Date().toISOString();
       for (const s of suggestions) {
         await ddb.send(new PutCommand({

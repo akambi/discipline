@@ -176,7 +176,34 @@ export default function SettingsScreen() {
     });
   }
 
+  const CRITICAL_NOTIF_WARNINGS: Partial<Record<NotifActiveKey, { title: string; message: string }>> = {
+    notifMatinActive: {
+      title: 'Désactiver le rappel du matin ?',
+      message: 'Le rappel du matin t\'annonce tes 3 priorités du jour — sans lui, tu risques de perdre le fil. Es-tu sûr de vouloir le désactiver ?',
+    },
+    notifSoirActive: {
+      title: 'Désactiver l\'annonce du soir ?',
+      message: 'L\'annonce du soir te prépare tes priorités du lendemain — sans elle, tu démarreras ta journée sans direction claire. Es-tu sûr de vouloir la désactiver ?',
+    },
+  };
+
   function toggleNotifActive(key: NotifActiveKey, value: boolean) {
+    const criticalWarning = !value ? CRITICAL_NOTIF_WARNINGS[key] : undefined;
+    if (criticalWarning) {
+      Alert.alert(
+        criticalWarning.title,
+        criticalWarning.message,
+        [
+          { text: 'Annuler', style: 'cancel' },
+          { text: 'Désactiver quand même', style: 'destructive', onPress: () => applyToggleOff(key, value) },
+        ],
+      );
+      return;
+    }
+    applyToggleOff(key, value);
+  }
+
+  function applyToggleOff(key: NotifActiveKey, value: boolean) {
     if (!value) {
       const current: Record<NotifActiveKey, boolean> = {
         notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
@@ -360,6 +387,11 @@ export default function SettingsScreen() {
               onChange={(e, d) => onPickTime('heureNotifConfirmation', e, d)}
             />
           )}
+          {!notifConfirmationActive && (
+            <View style={styles.row}>
+              <Text style={styles.hint}>Tu ne recevras plus ce rappel</Text>
+            </View>
+          )}
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
@@ -383,6 +415,11 @@ export default function SettingsScreen() {
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={(e, d) => onPickTime('heureRappelSignal', e, d)}
             />
+          )}
+          {!notifMidiActive && (
+            <View style={styles.row}>
+              <Text style={styles.hint}>Tu ne recevras plus ce rappel</Text>
+            </View>
           )}
 
           <View style={styles.row}>

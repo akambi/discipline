@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { verifyMagicLink } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -34,6 +34,9 @@ export default function VerifyScreen() {
         <Text style={styles.emoji}>❌</Text>
         <Text style={styles.title}>Lien invalide</Text>
         <Text style={styles.subtitle}>{error}</Text>
+        <TouchableOpacity style={styles.btn} onPress={() => router.replace('/(auth)/')}>
+          <Text style={styles.btnText}>Demander un nouveau lien</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -56,4 +59,9 @@ const styles = StyleSheet.create({
   title:    { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 8 },
   subtitle: { fontSize: 16, color: '#f87171', textAlign: 'center' },
   msg:      { color: '#aaa', marginTop: 20, fontSize: 16 },
+  btn: {
+    marginTop: 32, width: '100%', backgroundColor: '#6c63ff',
+    padding: 18, borderRadius: 12, alignItems: 'center',
+  },
+  btnText: { color: '#fff', fontSize: 18, fontWeight: '700' },
 });

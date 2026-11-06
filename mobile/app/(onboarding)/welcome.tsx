@@ -12,7 +12,7 @@ export default function WelcomeScreen() {
         <Text style={styles.emoji}>👋</Text>
         <Text style={styles.title}>Bienvenue</Text>
         <Text style={styles.intro}>
-          Discipline est là pour vous aider à rester concentré sur ce qui compte vraiment.
+          RedSignal est là pour vous aider à rester concentré sur ce qui compte vraiment.
         </Text>
 
         <View style={styles.step}>

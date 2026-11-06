@@ -5,3 +5,8 @@
 expo-env.d.ts
 # @end expo-cli.expo/
 .expo/
+
+# Dossiers natifs générés par `expo run:*` / prebuild : EAS les régénère
+# depuis app.json à chaque build (Continuous Native Generation).
+/ios
+/android

@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const { DynamoDBClient }                                         = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand, DeleteCommand } = require('@aws-sdk/lib-dynamodb');
 const { SESClient, SendEmailCommand }                            = require('@aws-sdk/client-ses');
 const jwt                                                        = require('jsonwebtoken');
 const { v4: uuidv4 }                                             = require('uuid');
@@ -15,6 +15,37 @@ const SES_FROM_EMAIL      = process.env.SES_FROM_EMAIL     || 'noreply@akambi-fa
 const APP_DEEP_LINK_BASE  = process.env.APP_DEEP_LINK_BASE || 'pilotage://verify';
 const TOKEN_TTL_SECONDS   = 15 * 60; // 15 minutes
 const JWT_EXPIRES_IN      = '30d';
+
+// Compte de démo pour la review Apple (REVIEW_EMAIL / REVIEW_CODE, lus à
+// chaque appel). Pour cette seule adresse : pas d'email, connexion par code.
+const DEMO_MIN_CODE_LENGTH   = 8;
+const DEMO_MAX_FAILURES      = 10;
+const DEMO_LOCKOUT_SECONDS   = 60 * 60;
+// Compteur d'échecs stocké dans discipline_magic_tokens sous une clé dédiée.
+// handleVerify refuse explicitement les items qui portent un champ `kind`.
+const DEMO_LOCKOUT_KEY       = 'demo_lockout';
+
+function getReviewConfig() {
+  const email = (process.env.REVIEW_EMAIL || '').toLowerCase().trim();
+  const code  = process.env.REVIEW_CODE || '';
+  if (!email || code.length < DEMO_MIN_CODE_LENGTH) return null;
+  return { email, code };
+}
+
+function isReviewEmail(email) {
+  const cfg = getReviewConfig();
+  return !!cfg && email === cfg.email;
+}
+
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function logDemo(result, extra = {}) {
+  console.log(JSON.stringify({ type: 'demo_login', result, ts: new Date().toISOString(), ...extra }));
+}
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 const ses = new SESClient({ region: 'us-east-1' }); // SES only in certain regions
@@ -38,6 +69,11 @@ async function handleMagicLink(body) {
     return respond(400, { error: 'Email invalide' });
   }
 
+  if (isReviewEmail(email)) {
+    logDemo('code_requested', { email });
+    return respond(200, { success: true, mode: 'code' });
+  }
+
   const token = crypto.randomBytes(32).toString('hex');
   const ttl   = Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS;
 
@@ -50,16 +86,16 @@ async function handleMagicLink(body) {
   const webLink   = `https://pilotage.akambi.com/verify?token=${token}`;
 
   await ses.send(new SendEmailCommand({
-    Source: SES_FROM_EMAIL,
+    Source: `"RedSignal" <${SES_FROM_EMAIL}>`,
     Destination: { ToAddresses: [email] },
     Message: {
-      Subject: { Data: 'Connexion à Pilotage', Charset: 'UTF-8' },
+      Subject: { Data: 'Connexion à RedSignal', Charset: 'UTF-8' },
       Body: {
         Html: {
           Charset: 'UTF-8',
           Data: `
             <p>Bonjour,</p>
-            <p>Clique sur ce lien pour te connecter à Pilotage :</p>
+            <p>Clique sur ce lien pour te connecter à RedSignal :</p>
             <p><a href="${deepLink}" style="font-size:18px;font-weight:bold;">Connexion à l'app</a></p>
             <p>Ou si tu lis cet email dans un navigateur :<br>
             <a href="${webLink}">${webLink}</a></p>
@@ -68,13 +104,13 @@ async function handleMagicLink(body) {
         },
         Text: {
           Charset: 'UTF-8',
-          Data: `Connexion à Pilotage\n\nClique sur : ${deepLink}\n\nOu : ${webLink}\n\nExpire dans 15 minutes.`,
+          Data: `Connexion à RedSignal\n\nClique sur : ${deepLink}\n\nOu : ${webLink}\n\nExpire dans 15 minutes.`,
         },
       },
     },
   }));
 
-  return respond(200, { success: true, message: 'Email envoyé' });
+  return respond(200, { success: true, mode: 'link', message: 'Email envoyé' });
 }
 
 // ─── Verify — POST /auth/verify ───────────────────────────────────────────────
@@ -90,7 +126,7 @@ async function handleVerify(body) {
     Key: { token },
   }));
 
-  if (!res.Item) {
+  if (!res.Item || res.Item.kind || !res.Item.email) {
     return respond(401, { error: 'Lien invalide ou déjà utilisé' });
   }
 
@@ -107,6 +143,13 @@ async function handleVerify(body) {
     Item: { ...res.Item, ttl: 0 }, // Expired immediately — DynamoDB TTL will clean up
   }));
 
+  const session = await findOrCreateSession(email);
+  return respond(200, session);
+}
+
+// ─── Session (find-or-create user + JWT) ──────────────────────────────────────
+
+async function findOrCreateSession(email) {
   // Find or create user
   const userRes = await ddb.send(new QueryCommand({
     TableName: TABLE_USERS,
@@ -144,14 +187,71 @@ async function handleVerify(body) {
     { expiresIn: JWT_EXPIRES_IN },
   );
 
-  return respond(200, {
+  return {
     token: jwtToken,
     userId: user.userId,
     email: user.email,
     prenom: user.prenom,
     timezone: user.timezone,
     isNew,
-  });
+  };
+}
+
+// ─── Code de démo — POST /auth/code ───────────────────────────────────────────
+
+// Échecs comptés sur une fenêtre glissante d'une heure : au-delà, le compteur
+// repart de zéro (le TTL DynamoDB n'est pas instantané, on vérifie nous-mêmes).
+async function getDemoFailures() {
+  const res  = await ddb.send(new GetCommand({ TableName: TABLE_TOKENS, Key: { token: DEMO_LOCKOUT_KEY } }));
+  const item = res.Item;
+  if (!item || item.ttl < Math.floor(Date.now() / 1000)) return { failures: 0, expired: true };
+  return { failures: item.failures || 0, expired: false };
+}
+
+async function recordDemoFailure(reset) {
+  const res = await ddb.send(new UpdateCommand({
+    TableName: TABLE_TOKENS,
+    Key: { token: DEMO_LOCKOUT_KEY },
+    UpdateExpression: reset
+      ? 'SET kind = :k, #ttl = :ttl, failures = :one'
+      : 'SET kind = :k, #ttl = :ttl ADD failures :one',
+    ExpressionAttributeNames: { '#ttl': 'ttl' },
+    ExpressionAttributeValues: {
+      ':k':   'demo_lockout',
+      ':ttl': Math.floor(Date.now() / 1000) + DEMO_LOCKOUT_SECONDS,
+      ':one': 1,
+    },
+    ReturnValues: 'UPDATED_NEW',
+  }));
+  return res.Attributes?.failures || 0;
+}
+
+async function handleCode(body) {
+  const email = String(body.email || '').toLowerCase().trim();
+  const code  = String(body.code || '').trim();
+  const cfg   = getReviewConfig();
+
+  if (!cfg || email !== cfg.email) {
+    logDemo('rejected_not_review_email');
+    return respond(401, { error: 'Code invalide' });
+  }
+
+  const { failures: previous, expired } = await getDemoFailures();
+  if (previous >= DEMO_MAX_FAILURES) {
+    logDemo('locked', { email });
+    return respond(429, { error: 'Trop de tentatives — réessaie dans une heure' });
+  }
+
+  if (!safeEqual(code, cfg.code)) {
+    const failures = await recordDemoFailure(expired);
+    logDemo('failure', { email, failures });
+    return respond(401, { error: 'Code invalide' });
+  }
+
+  await ddb.send(new DeleteCommand({ TableName: TABLE_TOKENS, Key: { token: DEMO_LOCKOUT_KEY } }));
+  const session = await findOrCreateSession(email);
+  logDemo('success', { email, userId: session.userId, isNew: session.isNew });
+  return respond(200, session);
 }
 
 // ─── Router ───────────────────────────────────────────────────────────────────
@@ -172,6 +272,7 @@ exports.handler = async (event) => {
 
   if (path.endsWith('/magic-link')) return handleMagicLink(body);
   if (path.endsWith('/verify'))     return handleVerify(body);
+  if (path.endsWith('/code'))       return handleCode(body);
 
   return respond(404, { error: 'Route non trouvée' });
 };

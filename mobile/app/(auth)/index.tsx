@@ -3,24 +3,112 @@ import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator, Alert,
 } from 'react-native';
-import { requestMagicLink } from '../../lib/api';
+import { router } from 'expo-router';
+import { requestMagicLink, loginWithCode } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { suggestEmailFix } from '../../lib/emailTypo';
 
 export default function AuthEmailScreen() {
   const [email,   setEmail]   = useState('');
   const [loading, setLoading] = useState(false);
   const [sent,    setSent]    = useState(false);
+  // Compte de démo (review Apple) : le serveur demande un code au lieu d'envoyer un email.
+  const [codeMode, setCodeMode] = useState(false);
+  const [code,     setCode]     = useState('');
+  const { signIn } = useAuth();
 
-  async function handleSend() {
-    if (!email.trim()) return;
+  function handleSend() {
+    if (!email.trim() || loading) return;
+    const suggestion = suggestEmailFix(email);
+    if (!suggestion) {
+      sendTo(email);
+      return;
+    }
+    Alert.alert(
+      'Vérifie ton adresse',
+      `Tu voulais dire ${suggestion} ?`,
+      [
+        { text: 'Non, garder', style: 'cancel', onPress: () => sendTo(email) },
+        { text: 'Oui, corriger', onPress: () => { setEmail(suggestion); sendTo(suggestion); } },
+      ],
+    );
+  }
+
+  async function sendTo(address: string) {
     setLoading(true);
     try {
-      await requestMagicLink(email.trim().toLowerCase());
-      setSent(true);
+      const res = await requestMagicLink(address.trim().toLowerCase());
+      if (res.mode === 'code') setCodeMode(true);
+      else setSent(true);
     } catch (e: any) {
       Alert.alert('Erreur', e.message ?? 'Impossible d\'envoyer le lien');
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleCodeLogin() {
+    if (!code.trim() || loading) return;
+    setLoading(true);
+    try {
+      const data = await loginWithCode(email.trim().toLowerCase(), code.trim());
+      await signIn({
+        token:    data.token,
+        userId:   data.userId,
+        email:    data.email,
+        prenom:   data.prenom,
+        timezone: data.timezone,
+      });
+      router.replace(data.isNew ? '/(onboarding)/welcome' : '/(tabs)/');
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message ?? 'Code invalide');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (codeMode) {
+    return (
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Text style={styles.emoji}>🔑</Text>
+        <Text style={styles.title}>Code de connexion</Text>
+        <Text style={styles.subtitle}>
+          Saisis le code de connexion associé à{'\n'}
+          <Text style={styles.highlight}>{email.trim().toLowerCase()}</Text>
+        </Text>
+
+        <TextInput
+          style={styles.input}
+          value={code}
+          onChangeText={setCode}
+          placeholder="Code"
+          placeholderTextColor="#666"
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          returnKeyType="go"
+          onSubmitEditing={handleCodeLogin}
+        />
+
+        <TouchableOpacity
+          style={[styles.btn, !code.trim() && styles.btnDisabled]}
+          onPress={handleCodeLogin}
+          disabled={!code.trim() || loading}
+        >
+          {loading
+            ? <ActivityIndicator color="#fff" />
+            : <Text style={styles.btnText}>Se connecter</Text>
+          }
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.linkBtn} onPress={() => { setCodeMode(false); setCode(''); }}>
+          <Text style={styles.linkBtnText}>Changer d'adresse</Text>
+        </TouchableOpacity>
+      </KeyboardAvoidingView>
+    );
   }
 
   if (sent) {
@@ -45,7 +133,7 @@ export default function AuthEmailScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Text style={styles.emoji}>🎯</Text>
-      <Text style={styles.title}>Pilotage</Text>
+      <Text style={styles.title}>RedSignal</Text>
       <Text style={styles.subtitle}>Entre ton adresse email pour recevoir un lien de connexion</Text>
 
       <TextInput

@@ -2,13 +2,15 @@
 
 const jwt      = require('jsonwebtoken');
 const { DynamoDBClient }                                        = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, QueryCommand, PutCommand }       = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, QueryCommand, PutCommand, GetCommand } = require('@aws-sdk/lib-dynamodb');
 const { v4: uuidv4 }                                             = require('uuid');
 const { extractTask }                                            = require('./extractTask');
+const { isPremium }                                              = require('./premium');
 
 const REGION        = process.env.DYNAMODB_REGION  || 'us-east-1';
 const TABLE_PROFILS = process.env.TABLE_PROFILS    || 'discipline_profils';
 const TABLE_TASKS   = process.env.TABLE_TASKS      || 'discipline_tasks';
+const TABLE_USERS   = process.env.TABLE_USERS      || 'discipline_users';
 const JWT_SECRET    = process.env.DISCIPLINE_JWT_SECRET;
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
@@ -67,6 +69,13 @@ exports.handler = async (event) => {
   const { content } = body;
   if (!content) {
     return respond(400, { error: 'content est requis' });
+  }
+
+  // Capture = appel IA (coût) : réservée au premium, vérifié côté serveur
+  // même si l'app verrouille déjà l'écran.
+  const userRes = await ddb.send(new GetCommand({ TableName: TABLE_USERS, Key: { userId } }));
+  if (!isPremium(userRes.Item)) {
+    return respond(402, { error: 'Fonction réservée à Premium', code: 'premium_required' });
   }
 
   const profilsActifs = await getProfilsActifs(userId);

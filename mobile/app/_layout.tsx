@@ -4,6 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
 import { AuthProvider, useAuth } from '../lib/auth';
+import { ProfilNamesProvider } from '../lib/profils';
+import { PremiumProvider } from '../lib/premium';
 import { registerPushToken } from '../lib/api';
 import { Platform } from 'react-native';
 
@@ -34,6 +36,7 @@ function RootLayoutInner() {
         <Stack.Screen name="confirmer-contrainte" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="signal-checkin" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="cercle" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="paywall" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
       </Stack>
       <StatusBar style="light" />
     </>
@@ -43,7 +46,11 @@ function RootLayoutInner() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootLayoutInner />
+      <PremiumProvider>
+        <ProfilNamesProvider>
+          <RootLayoutInner />
+        </ProfilNamesProvider>
+      </PremiumProvider>
     </AuthProvider>
   );
 }

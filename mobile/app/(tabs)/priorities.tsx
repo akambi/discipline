@@ -9,6 +9,8 @@ import {
   fetchPrioritiesToday, recalculatePriorities, fetchSuggestions, fetchProfils, fetchCercleEvents,
   Signal, Suggestion,
 } from '../../lib/api';
+import { ProfilBadge, useProfilNames } from '../../lib/profils';
+import PremiumGate from '../../components/PremiumGate';
 
 const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }> = {
   critique:    { bg: '#450a0a', text: '#f87171', label: '🔴 Critique' },
@@ -26,15 +28,15 @@ function formatLocalDate(date: string): string {
   return new Date(year, month - 1, day).toLocaleDateString('fr-CA', { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
-export default function PrioritiesScreen() {
+function PrioritiesScreen() {
   const [signaux,       setSignaux]       = useState<Signal[]>([]);
   const [date,          setDate]          = useState('');
   const [empty,         setEmpty]         = useState(false);
   const [loading,       setLoading]       = useState(true);
   const [refreshing,    setRefreshing]    = useState(false);
+  const { getProfilName, refreshProfilNames } = useProfilNames();
   const [recalculating, setRecalculating] = useState(false);
   const [pendingSuggestions, setPendingSuggestions] = useState<Suggestion[]>([]);
-  const [profilNoms,         setProfilNoms]         = useState<Record<string, string>>({});
   const [cercleUnseen,       setCercleUnseen]       = useState(false);
   const [contrainteAConfirmer, setContrainteAConfirmer] = useState<{ profilId: string; nom: string }[]>([]);
 
@@ -50,9 +52,6 @@ export default function PrioritiesScreen() {
       setDate(prioRes.date);
       setEmpty(!!prioRes.empty || prioRes.signaux.length === 0);
       setPendingSuggestions(sugRes.suggestions);
-      setProfilNoms(Object.fromEntries(
-        profilRes.profils.map(p => [p.profilId, p.nom ?? p.objectifEmotionnel ?? p.profilId])
-      ));
       setContrainteAConfirmer(
         profilRes.profils
           .filter(p => p.besoinConfirmationContrainte)
@@ -67,7 +66,7 @@ export default function PrioritiesScreen() {
     }
   }
 
-  useFocusEffect(useCallback(() => { load(); }, []));
+  useFocusEffect(useCallback(() => { load(); refreshProfilNames(); }, [refreshProfilNames]));
 
   async function handleRecalculate() {
     setRecalculating(true);
@@ -88,9 +87,7 @@ export default function PrioritiesScreen() {
         <View style={styles.cardHeader}>
           <Text style={[styles.rank, { color: style.text }]}>#{index + 1}</Text>
           <Text style={[styles.signalLabel, { color: style.text }]}>{style.label}</Text>
-          {signal.profilLie && (
-            <Text style={styles.profilBadge}>{signal.profilLie}</Text>
-          )}
+          <ProfilBadge profilId={signal.profilLie} style={styles.profilBadge} />
         </View>
         <Text style={styles.content}>{signal.content}</Text>
       </View>
@@ -150,7 +147,7 @@ export default function PrioritiesScreen() {
               onPress={() => router.push('/suggestions-review')}
             >
               <Text style={styles.suggestionBannerText}>
-                💡 De nouvelles idées de tâches sont disponibles pour {profilNoms[profilId] ?? profilId}
+                💡 De nouvelles idées de tâches sont disponibles pour {getProfilName(profilId) ?? 'une de tes réalisations'}
               </Text>
             </TouchableOpacity>
           ))}
@@ -224,3 +221,12 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 20, fontWeight: '700', color: '#fff', marginBottom: 12 },
   emptyText:  { color: '#666', fontSize: 15, textAlign: 'center', lineHeight: 22 },
 });
+
+// Capture IA, priorités du jour : réservées au premium (vérifié aussi côté serveur).
+export default function PrioritiesScreenTab() {
+  return (
+    <PremiumGate feature="priorities">
+      <PrioritiesScreen />
+    </PremiumGate>
+  );
+}

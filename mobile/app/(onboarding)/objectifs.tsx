@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { createProfils, generateSuggestionsForProfil, Suggestion } from '../../lib/api';
+import { usePremium } from '../../lib/premium';
 
 const MAX_OBJECTIFS = 2;
 
@@ -17,6 +18,7 @@ interface ObjectifDraft {
 export default function ObjectifsScreen() {
   const [objectifs, setObjectifs] = useState<ObjectifDraft[]>([{ nom: '', contrainte: '' }]);
   const [loading,   setLoading]   = useState(false);
+  const { isPremium } = usePremium();
 
   const nonVides = objectifs.filter(o => o.nom.trim());
 
@@ -46,6 +48,14 @@ export default function ObjectifsScreen() {
         return contrainte ? { nom: o.nom.trim(), contrainte } : { nom: o.nom.trim() };
       });
       const { profils } = await createProfils(payload);
+
+      // Paywall juste après la création de la première réalisation : l'utilisateur
+      // a vu la valeur de l'app. Les suggestions (appel IA) sont réservées au
+      // premium ; pour un nouvel abonné, la passe du soir les générera.
+      if (!isPremium) {
+        router.replace({ pathname: '/paywall', params: { source: 'onboarding' } });
+        return;
+      }
 
       const allSuggestions: Suggestion[] = [];
       for (const p of profils) {

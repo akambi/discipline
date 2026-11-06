@@ -8,6 +8,17 @@ async function getToken(): Promise<string | null> {
   return AsyncStorage.getItem('jwt_token');
 }
 
+// 402 premium_required : le serveur refuse une fonction réservée à Premium.
+// PremiumProvider s'abonne ici pour ouvrir le paywall, quel que soit l'écran.
+export class PremiumRequiredError extends Error {
+  constructor() { super('Fonction réservée à Premium'); this.name = 'PremiumRequiredError'; }
+}
+
+let premiumRequiredHandler: (() => void) | null = null;
+export function setPremiumRequiredHandler(fn: (() => void) | null) {
+  premiumRequiredHandler = fn;
+}
+
 async function apiFetch(path: string, options: RequestInit = {}, base: string = API_BASE): Promise<Response> {
   const token = await getToken();
   const headers: Record<string, string> = {
@@ -16,19 +27,43 @@ async function apiFetch(path: string, options: RequestInit = {}, base: string = 
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  return fetch(`${base}${path}`, { ...options, headers });
+  const res = await fetch(`${base}${path}`, { ...options, headers });
+  if (res.status === 402) {
+    premiumRequiredHandler?.();
+    throw new PremiumRequiredError();
+  }
+  return res;
 }
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
-export async function requestMagicLink(email: string) {
+export type MagicLinkMode = 'link' | 'code';
+
+export async function requestMagicLink(email: string): Promise<{ success: boolean; mode: MagicLinkMode }> {
   const res = await fetch(`${AUTH_BASE}/auth/magic-link`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email }),
   });
-  if (!res.ok) throw new Error((await res.json()).error ?? 'Erreur réseau');
-  return res.json();
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur réseau');
+  return { success: !!data.success, mode: data.mode === 'code' ? 'code' : 'link' };
+}
+
+export interface SessionResponse {
+  token: string; userId: string; email: string; prenom: string; timezone: string; isNew: boolean;
+}
+
+// Compte de démo (review Apple) : connexion par code, sans email.
+export async function loginWithCode(email: string, code: string) {
+  const res = await fetch(`${AUTH_BASE}/auth/code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Code invalide');
+  return data as SessionResponse;
 }
 
 export async function verifyMagicLink(token: string) {
@@ -39,7 +74,7 @@ export async function verifyMagicLink(token: string) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Lien invalide');
-  return data as { token: string; userId: string; email: string; prenom: string; timezone: string; isNew: boolean };
+  return data as SessionResponse;
 }
 
 // ─── Capture ──────────────────────────────────────────────────────────────────
@@ -135,6 +170,37 @@ export async function registerPushToken(expoPushToken: string, timezone: string)
   return data;
 }
 
+export async function unregisterPushToken() {
+  const res = await apiFetch('/push/unregister', { method: 'POST' });
+  if (!res.ok) throw new Error('Erreur désinscription push');
+}
+
+// ─── Compte ───────────────────────────────────────────────────────────────────
+
+export async function deleteAccount() {
+  const res  = await apiFetch('/users/me', { method: 'DELETE' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? 'Erreur lors de la suppression du compte');
+  return data as { success: boolean };
+}
+
+// ─── Abonnement ───────────────────────────────────────────────────────────────
+
+/** Met à jour le statut serveur depuis RevenueCat juste après un achat / une restauration. */
+export async function syncSubscription() {
+  const res  = await apiFetch('/subscription/sync', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? 'Erreur synchronisation abonnement');
+  return data as { premium: ServerPremium };
+}
+
+export type ClientEvent = 'paywall_viewed' | 'restore';
+
+/** Événement analytique (best-effort, n'échoue jamais). */
+export function logEvent(event: ClientEvent, props: { source?: string; found?: boolean; platform?: string } = {}) {
+  apiFetch('/events', { method: 'POST', body: JSON.stringify({ event, props }) }).catch(() => {});
+}
+
 // ─── Profils ──────────────────────────────────────────────────────────────────
 
 export interface Profil {
@@ -210,6 +276,17 @@ export interface UserProfile {
   notifMidiActive: boolean;
   notifSoirActive: boolean;
   notifConfirmationActive: boolean;
+  premium?: ServerPremium;
+}
+
+export interface ServerPremium {
+  actif: boolean;
+  source: 'store' | 'complimentary' | null;
+  complimentary: boolean;
+  status: 'trial' | 'active' | 'cancelled' | 'billing_issue' | 'expired' | null;
+  productId: string | null;
+  expiresAt: string | null;
+  isTrial: boolean;
 }
 
 export async function fetchMe() {

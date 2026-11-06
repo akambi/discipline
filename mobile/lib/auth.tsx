@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { unregisterPushToken } from './api';
 
 interface AuthUser {
   token:    string;
@@ -13,7 +14,8 @@ interface AuthContextType {
   user:    AuthUser | null;
   loading: boolean;
   signIn:  (userData: AuthUser) => Promise<void>;
-  signOut: () => Promise<void>;
+  /** skipServer : compte déjà supprimé côté serveur, rien à désinscrire. */
+  signOut: (opts?: { skipServer?: boolean }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -36,7 +38,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(userData);
   }
 
-  async function signOut() {
+  async function signOut(opts: { skipServer?: boolean } = {}) {
+    // Le téléphone ne doit plus recevoir de rappels une fois déconnecté.
+    // Best-effort : un échec réseau ne bloque jamais la déconnexion.
+    if (!opts.skipServer) {
+      await unregisterPushToken().catch(e => console.warn('unregisterPushToken:', e));
+    }
     await AsyncStorage.multiRemove(['auth_user', 'jwt_token']);
     setUser(null);
   }

@@ -6,8 +6,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useFocusEffect } from 'expo-router';
+import Constants from 'expo-constants';
 import { useAuth } from '../../lib/auth';
-import { fetchProfils, deleteProfil, createProfils, updateContrainte, Profil, fetchMe, updateMe } from '../../lib/api';
+import { fetchProfils, deleteProfil, createProfils, updateContrainte, Profil, fetchMe, updateMe, deleteAccount, logEvent, syncSubscription } from '../../lib/api';
+import { usePremium } from '../../lib/premium';
+import { hasActivePremium, openManageSubscriptions, premiumEntitlement, restore, STORE_NAME } from '../../lib/purchases';
+import { subscriptionStatusLabel } from '../../lib/paywallText';
 
 const E164_RE = /^\+[1-9]\d{7,14}$/;
 const MAX_PROFILS_ACTIFS = 2;
@@ -28,6 +32,12 @@ type NotifActiveKey = 'notifMatinActive' | 'notifMidiActive' | 'notifSoirActive'
 
 export default function SettingsScreen() {
   const { user, signOut } = useAuth();
+  const { isPremium, customerInfo, server, setCustomerInfo, setServer, openPaywall, refresh: refreshPremium } = usePremium();
+  const [restoring, setRestoring] = useState(false);
+  const entitlement = premiumEntitlement(customerInfo);
+  const subStatus   = subscriptionStatusLabel(entitlement, server?.complimentary === true);
+  // Abonnement store qui se renouvelle : la suppression du compte ne l'annule pas.
+  const storeSubscriptionRenews = !!entitlement?.isActive && entitlement.willRenew;
   const [profils,       setProfils]       = useState<Profil[]>([]);
   const [profilsLoading, setProfilsLoading] = useState<string | null>(null);
 
@@ -48,10 +58,12 @@ export default function SettingsScreen() {
   const [editingContrainte,      setEditingContrainte]      = useState<Profil | null>(null);
   const [contrainteText,         setContrainteText]         = useState('');
   const [savingContrainte,       setSavingContrainte]       = useState(false);
+  const [deletingAccount,        setDeletingAccount]        = useState(false);
 
   const profilsActifsCount = profils.length;
 
   useFocusEffect(useCallback(() => {
+    refreshPremium();
     fetchProfils().then(res => setProfils(res.profils)).catch(() => {});
     fetchMe().then(me => {
       setHeureNotifMatin(me.heureNotifMatin);
@@ -149,11 +161,14 @@ export default function SettingsScreen() {
     if (!nom) return;
     setAddingObjectif(true);
     try {
+      const hadNone = profils.length === 0;
       await createProfils([{ nom }]);
       const res = await fetchProfils();
       setProfils(res.profils);
       setNewObjectifNom('');
       setShowAddObjectif(false);
+      // Première réalisation créée hors onboarding : moment du paywall.
+      if (hadNone && !isPremium) openPaywall('onboarding');
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
     } finally {
@@ -179,11 +194,11 @@ export default function SettingsScreen() {
   const CRITICAL_NOTIF_WARNINGS: Partial<Record<NotifActiveKey, { title: string; message: string }>> = {
     notifMatinActive: {
       title: 'Désactiver le rappel du matin ?',
-      message: 'Le rappel du matin t\'annonce tes 3 priorités du jour — sans lui, tu risques de perdre le fil. Es-tu sûr de vouloir le désactiver ?',
+      message: 'Le rappel du matin t\'annonce tes 3 priorités du jour. Sans lui, tu risques de perdre le fil. Es-tu sûr de vouloir le désactiver ?',
     },
     notifSoirActive: {
       title: 'Désactiver l\'annonce du soir ?',
-      message: 'L\'annonce du soir te prépare tes priorités du lendemain — sans elle, tu démarreras ta journée sans direction claire. Es-tu sûr de vouloir la désactiver ?',
+      message: 'L\'annonce du soir te prépare tes priorités du lendemain. Sans elle, tu démarreras ta journée sans direction claire. Es-tu sûr de vouloir la désactiver ?',
     },
   };
 
@@ -213,7 +228,7 @@ export default function SettingsScreen() {
       if (allOff) {
         Alert.alert(
           'Tout désactiver ?',
-          'Sans aucun rappel actif, Discipline ne pourra plus t\'aider à rester concentré sur tes réalisations. Es-tu sûr de vouloir tout désactiver ?',
+          'Sans aucun rappel actif, RedSignal ne pourra plus t\'aider à rester concentré sur tes réalisations. Es-tu sûr de vouloir tout désactiver ?',
           [
             { text: 'Annuler', style: 'cancel' },
             { text: 'Confirmer', style: 'destructive', onPress: () => applyNotifActive(key, value) },
@@ -225,11 +240,32 @@ export default function SettingsScreen() {
     applyNotifActive(key, value);
   }
 
-  async function handleSignOut() {
-    Alert.alert('Déconnexion', 'Confirmer la déconnexion ?', [
+  async function handleRestore() {
+    setRestoring(true);
+    try {
+      const info = await restore();
+      setCustomerInfo(info);
+      const found = hasActivePremium(info);
+      logEvent('restore', { found, platform: Platform.OS });
+      if (found) {
+        const { premium } = await syncSubscription().catch(() => ({ premium: null as any }));
+        if (premium) setServer(premium);
+        Alert.alert('Achats restaurés', 'Ton abonnement Premium est actif.');
+      } else {
+        Alert.alert('Aucun achat à restaurer', `Aucun abonnement actif n'a été trouvé pour ce compte ${STORE_NAME}.`);
+      }
+    } catch (e: any) {
+      Alert.alert('Restauration impossible', e?.message ?? 'Réessaie plus tard.');
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  function handleSignOut() {
+    Alert.alert('Se déconnecter', 'Confirmer la déconnexion ?', [
       { text: 'Annuler', style: 'cancel' },
       {
-        text: 'Déconnecter',
+        text: 'Se déconnecter',
         style: 'destructive',
         onPress: async () => {
           await signOut();
@@ -237,6 +273,62 @@ export default function SettingsScreen() {
         },
       },
     ]);
+  }
+
+  // Double confirmation, puis suppression serveur. La session locale n'est
+  // effacée qu'après succès : en cas d'erreur, l'utilisateur peut réessayer.
+  // Si un abonnement store se renouvelle, avertissement préalable (handleDeleteAccount).
+  function handleDeleteAccount() {
+    if (storeSubscriptionRenews) {
+      Alert.alert(
+        'Ton abonnement reste actif',
+        `Supprimer ton compte n'annule pas ton abonnement. Annule-le dans les réglages ${STORE_NAME} pour ne plus être facturé.`,
+        [
+          { text: 'Annuler', style: 'cancel' },
+          { text: 'Gérer mon abonnement', onPress: () => { openManageSubscriptions(); } },
+          { text: 'Continuer', style: 'destructive', onPress: askDeleteAccount },
+        ],
+      );
+      return;
+    }
+    askDeleteAccount();
+  }
+
+  function askDeleteAccount() {
+    Alert.alert(
+      'Supprimer ton compte ?',
+      'Toutes tes tâches, réalisations, priorités et préférences seront définitivement effacées.',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Continuer', style: 'destructive', onPress: confirmDeleteAccount },
+      ],
+    );
+  }
+
+  function confirmDeleteAccount() {
+    Alert.alert(
+      'Action irréversible',
+      'Ton compte et toutes tes données seront supprimés. Confirmer la suppression ?',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Supprimer définitivement', style: 'destructive', onPress: performDeleteAccount },
+      ],
+    );
+  }
+
+  async function performDeleteAccount() {
+    setDeletingAccount(true);
+    try {
+      await deleteAccount();
+    } catch (e: any) {
+      setDeletingAccount(false);
+      Alert.alert('Erreur', `${e.message ?? 'Suppression impossible'}\n\nTon compte n'a pas été supprimé, tu peux réessayer.`);
+      return;
+    }
+    await signOut({ skipServer: true });
+    setDeletingAccount(false);
+    router.replace('/(auth)/');
+    Alert.alert('Compte supprimé', 'Ton compte et toutes tes données ont été supprimés.');
   }
 
   return (
@@ -259,6 +351,32 @@ export default function SettingsScreen() {
             <Text style={styles.label}>Fuseau horaire</Text>
             <Text style={styles.value}>{user?.timezone ?? '—'}</Text>
           </View>
+        </View>
+
+        {/* Mon abonnement */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Mon abonnement</Text>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.subTitle}>{subStatus.title}</Text>
+              {subStatus.detail && <Text style={styles.hint}>{subStatus.detail}</Text>}
+            </View>
+          </View>
+          {!isPremium && (
+            <TouchableOpacity style={styles.subBtn} onPress={() => openPaywall('settings')}>
+              <Text style={styles.subBtnPrimary}>Découvrir Premium</Text>
+            </TouchableOpacity>
+          )}
+          {entitlement && (
+            <TouchableOpacity style={styles.subBtn} onPress={() => { openManageSubscriptions(); }}>
+              <Text style={styles.subBtnText}>Gérer / annuler mon abonnement</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.subBtn} onPress={handleRestore} disabled={restoring}>
+            {restoring
+              ? <ActivityIndicator color="#6c63ff" />
+              : <Text style={styles.subBtnText}>Restaurer mes achats</Text>}
+          </TouchableOpacity>
         </View>
 
         {/* Réalisations */}
@@ -309,8 +427,13 @@ export default function SettingsScreen() {
           )}
         </View>
 
-        {/* Notifications */}
-        <View style={styles.section}>
+        {/* Notifications — en lecture seule sans Premium (rappels non envoyés côté serveur) */}
+        {!isPremium && (
+          <TouchableOpacity style={styles.lockedBanner} onPress={() => openPaywall('locked_feature')}>
+            <Text style={styles.lockedBannerText}>🔒 Les rappels sont réservés à Premium. Découvrir Premium ›</Text>
+          </TouchableOpacity>
+        )}
+        <View style={[styles.section, !isPremium && styles.sectionLocked]} pointerEvents={isPremium ? 'auto' : 'none'}>
           <Text style={styles.sectionTitle}>Notifications</Text>
           <View style={styles.row}>
             <Text style={styles.hint}>Active ou désactive chaque rappel individuellement, et ajuste son heure.</Text>
@@ -452,7 +575,7 @@ export default function SettingsScreen() {
           <Text style={styles.sectionTitle}>Système</Text>
           <View style={styles.row}>
             <Text style={styles.label}>Version</Text>
-            <Text style={styles.value}>1.0.0</Text>
+            <Text style={styles.value}>{Constants.expoConfig?.version ?? '—'}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>User ID</Text>
@@ -463,8 +586,20 @@ export default function SettingsScreen() {
         </View>
 
         {/* Sign out */}
-        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
-          <Text style={styles.signOutText}>Déconnexion</Text>
+        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} disabled={deletingAccount}>
+          <Text style={styles.signOutText}>Se déconnecter</Text>
+        </TouchableOpacity>
+
+        {/* Delete account — en bas, volontairement discret */}
+        <TouchableOpacity
+          style={styles.deleteAccountBtn}
+          onPress={handleDeleteAccount}
+          disabled={deletingAccount}
+          accessibilityRole="button"
+        >
+          {deletingAccount
+            ? <ActivityIndicator color="#f87171" />
+            : <Text style={styles.deleteAccountText}>Supprimer mon compte</Text>}
         </TouchableOpacity>
 
       </ScrollView>
@@ -594,6 +729,15 @@ const styles = StyleSheet.create({
     alignItems: 'center', marginTop: 8,
   },
   signOutText: { color: '#f87171', fontSize: 17, fontWeight: '700' },
+  subTitle:      { color: '#fff', fontSize: 16, fontWeight: '600' },
+  subBtn:        { paddingHorizontal: 16, paddingVertical: 14, borderTopWidth: 1, borderTopColor: '#2d2d4e', alignItems: 'flex-start' },
+  subBtnText:    { color: '#6c63ff', fontSize: 15, fontWeight: '600' },
+  subBtnPrimary: { color: '#a5a0ff', fontSize: 15, fontWeight: '800' },
+  sectionLocked: { opacity: 0.45 },
+  lockedBanner:  { backgroundColor: '#2e1065', borderRadius: 12, padding: 12, marginBottom: 8 },
+  lockedBannerText: { color: '#ddd6fe', fontSize: 14 },
+  deleteAccountBtn: { alignItems: 'center', paddingVertical: 18, marginTop: 24 },
+  deleteAccountText: { color: '#f87171', fontSize: 14, textDecorationLine: 'underline' },
   input: {
     backgroundColor: '#1a1a2e', borderRadius: 10, borderWidth: 1, borderColor: '#2d2d4e',
     color: '#fff', fontSize: 16, paddingHorizontal: 12, paddingVertical: 10, marginTop: 10,

@@ -29,6 +29,7 @@ const lambda = new LambdaClient({ region: REGION });
 
 // Reuse expo-push helper (same code — could be a shared layer in production)
 const { sendExpoPush } = require('./expo-push');
+const { isPremium, logSkipNonPremium } = require('./premium');
 
 function getLocalHHMM(timezone) {
   try {
@@ -98,7 +99,10 @@ exports.handler = async () => {
     ExpressionAttributeValues: { ':true': true },
   }));
 
-  const users    = (usersRes.Items || []).filter(u => u.expoPushToken);
+  // Rappels réservés au premium (pas de push ni d'appel IA pour les autres).
+  const withToken = (usersRes.Items || []).filter(u => u.expoPushToken);
+  const users     = withToken.filter(u => isPremium(u));
+  logSkipNonPremium('discipline-push-evening', withToken.length - users.length);
   const messages = [];
 
   for (const user of users) {

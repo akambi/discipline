@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Pilotage",
+    "name": "RedSignal",
     "slug": "discipline",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "pilotage",
@@ -19,9 +19,8 @@
         "applinks:pilotage.akambi.com"
       ],
       "infoPlist": {
-        "NSSpeechRecognitionUsageDescription": "Pilotage utilise la reconnaissance vocale pour capturer vos tâches.",
-        "NSMicrophoneUsageDescription": "Pilotage utilise le micro pour la dictée vocale.",
-        "NSPhotoLibraryUsageDescription": "Pilotage utilise ta photothèque pour te permettre d'ajouter une image à une tâche si nécessaire.",
+        "NSSpeechRecognitionUsageDescription": "RedSignal transcrit ta voix en texte pour créer tes tâches.",
+        "NSMicrophoneUsageDescription": "RedSignal utilise le micro pour que tu puisses dicter tes tâches.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -33,6 +32,11 @@
       "package": "com.akambi.pilotage",
       "permissions": [
         "android.permission.RECORD_AUDIO"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "plugins": [
@@ -48,8 +52,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Pilotage utilise le micro pour la dictée vocale.",
-          "speechRecognitionPermission": "Pilotage utilise la reconnaissance vocale pour capturer vos tâches."
+          "microphonePermission": "RedSignal utilise le micro pour que tu puisses dicter tes tâches.",
+          "speechRecognitionPermission": "RedSignal transcrit ta voix en texte pour créer tes tâches."
         }
       ],
       "@react-native-community/datetimepicker"

@@ -6,6 +6,7 @@ const { computeSignaux }                                                      = 
 // each Lambda is deployed as an independent zip (see expo-push.js for the
 // same pattern between push-morning/push-evening).
 const { generateSuggestions }                                                = require('./generateSuggestions');
+const { isPremium, logSkipNonPremium }                                       = require('./premium');
 
 const REGION            = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_PROFILS     = process.env.TABLE_PROFILS   || 'discipline_profils';
@@ -39,12 +40,16 @@ function getLocalDateString(timezone, dayOffset = 0) {
 }
 
 async function getActiveTasks(userId) {
+  // Only statut 'en_cours' counts as active — reconduire is a priority
+  // boost applied in computeSignaux, not a criterion for inclusion here.
+  // A task can only be 'en_cours' or 'complete' (see handlePatchTask), so
+  // OR-ing on reconduire used to keep completed tasks eligible forever.
   const res = await ddb.send(new QueryCommand({
     TableName: TABLE_TASKS,
     KeyConditionExpression: 'userId = :uid',
-    FilterExpression: '#s = :active OR reconduire = :true',
+    FilterExpression: '#s = :active',
     ExpressionAttributeNames: { '#s': 'statut' },
-    ExpressionAttributeValues: { ':uid': userId, ':active': 'en_cours', ':true': true },
+    ExpressionAttributeValues: { ':uid': userId, ':active': 'en_cours' },
   }));
   return res.Items || [];
 }
@@ -205,6 +210,11 @@ exports.handler = async (event = {}) => {
       ExpressionAttributeValues: { ':uid': event.userId },
     }));
     const user     = (usersRes.Items || [])[0];
+    // Aucun appel IA (priorités, suggestions) pour un utilisateur non premium.
+    if (!isPremium(user)) {
+      logSkipNonPremium('discipline-pilotage-soir', 1);
+      return { userId: event.userId, signaux: [], skipped: 'non_premium' };
+    }
     const timezone = user?.timezone ?? DEFAULT_TIMEZONE;
     const result   = await processUser(event.userId, timezone, dayOffset);
     return result || { userId: event.userId, signaux: [] };
@@ -217,8 +227,10 @@ exports.handler = async (event = {}) => {
     ExpressionAttributeValues: { ':true': true },
   }));
 
-  const users   = usersRes.Items || [];
-  const results = [];
+  const allUsers = usersRes.Items || [];
+  const users    = allUsers.filter(u => isPremium(u));
+  logSkipNonPremium('discipline-pilotage-soir', allUsers.length - users.length);
+  const results  = [];
 
   for (const user of users) {
     try {

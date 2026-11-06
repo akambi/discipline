@@ -6,6 +6,8 @@ import {
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchTasks, markTaskComplete, Task } from '../../lib/api';
+import { ProfilBadge, useProfilNames } from '../../lib/profils';
+import { categoryLabel } from '../../lib/labels';
 
 type Filter = 'all' | 'en_cours' | 'complete';
 
@@ -15,15 +17,9 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'complete', label: 'Complétées' },
 ];
 
-const CATEGORY_LABELS: Record<string, string> = {
-  admin:     '📋 Admin',
-  revenu:    '💰 Revenu',
-  projet:    '🚀 Projet',
-  personnel: '👤 Personnel',
-};
-
 export default function TasksScreen() {
   console.log('🟣 TasksScreen RENDER');
+  const { refreshProfilNames } = useProfilNames();
   const [tasks,      setTasks]      = useState<Task[]>([]);
   const [search,     setSearch]     = useState('');
   const [filter,     setFilter]     = useState<Filter>('all');
@@ -52,7 +48,7 @@ export default function TasksScreen() {
     }
   }
 
-  useFocusEffect(useCallback(() => { loadTasks(true); }, [filter]));
+  useFocusEffect(useCallback(() => { loadTasks(true); refreshProfilNames(); }, [filter, refreshProfilNames]));
 
   function handleSearchChange(text: string) {
     setSearch(text);
@@ -95,8 +91,8 @@ export default function TasksScreen() {
             {item.content}
           </Text>
           <View style={styles.cardMeta}>
-            <Text style={styles.metaText}>{CATEGORY_LABELS[item.category] ?? item.category}</Text>
-            {item.profilLie && <Text style={styles.metaProfil}>{item.profilLie}</Text>}
+            <Text style={styles.metaText}>{categoryLabel(item.category)}</Text>
+            <ProfilBadge profilId={item.profilLie} style={styles.metaProfil} />
             <Text style={styles.metaDate}>
               {new Date(item.createdAt).toLocaleDateString('fr-CA', { month: 'short', day: 'numeric' })}
             </Text>

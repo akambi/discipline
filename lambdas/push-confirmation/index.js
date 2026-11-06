@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const { DynamoDBClient }                                              = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand, GetCommand, PutCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { sendExpoPush }                                                = require('./expo-push');
+const { isPremium, logSkipNonPremium } = require('./premium');
 const { envoyerSMS }                                                  = require('./sms-sender-handler');
 
 const REGION              = process.env.DYNAMODB_REGION    || 'us-east-1';
@@ -98,7 +99,10 @@ async function handleScheduled() {
     ExpressionAttributeValues: { ':true': true },
   }));
 
-  const users    = usersRes.Items || [];
+  // Rappel de confirmation (push ou SMS) réservé au premium.
+  const allUsers = usersRes.Items || [];
+  const users    = allUsers.filter(u => isPremium(u));
+  logSkipNonPremium('discipline-push-confirmation', allUsers.length - users.length);
   const pushMessages = [];
   let smsSent = 0;
 
@@ -176,7 +180,7 @@ function renderPage({ title, body }) {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pilotage — Confirmation</title>
+<title>RedSignal — Confirmation</title>
 <style>
   body { background:#1a1a2e; color:#fff; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; margin:0; padding:24px; }
   .card { background:#16213e; border:1px solid #2d2d4e; border-radius:16px; padding:20px; margin-bottom:14px; }

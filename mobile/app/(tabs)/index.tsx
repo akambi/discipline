@@ -10,11 +10,17 @@ import {
   useSpeechRecognitionEvent,
 } from 'expo-speech-recognition';
 import { captureTask } from '../../lib/api';
+import { ProfilBadge, useProfilNames } from '../../lib/profils';
+import { categoryLabel } from '../../lib/labels';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import PremiumGate from '../../components/PremiumGate';
 
 type Screen = 'capture' | 'confirm';
 
-export default function CaptureScreen() {
+function CaptureScreen() {
+  const { refreshProfilNames } = useProfilNames();
+  // Réalisation créée ou supprimée ailleurs : liste des noms à jour pour l'étiquette du résultat.
+  useFocusEffect(useCallback(() => { refreshProfilNames(); }, [refreshProfilNames]));
   const [screen,     setScreen]     = useState<Screen>('capture');
   const [listening,  setListening]  = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -86,8 +92,8 @@ export default function CaptureScreen() {
                 <View style={styles.resultBox}>
                   <Text style={styles.resultTitle}>✅ Tâche sauvegardée</Text>
                   <View style={styles.badges}>
-                    <Text style={styles.badge}>{result.category}</Text>
-                    {result.profilLie && <Text style={[styles.badge, styles.badgeProfil]}>{result.profilLie}</Text>}
+                    <Text style={styles.badge}>{categoryLabel(result.category)}</Text>
+                    <ProfilBadge profilId={result.profilLie} style={[styles.badge, styles.badgeProfil]} />
                   </View>
                   <TouchableOpacity style={styles.btn} onPress={handleReset}>
                     <Text style={styles.btnText}>Capturer une autre tâche</Text>
@@ -239,3 +245,12 @@ const styles = StyleSheet.create({
   },
   badgeProfil: { backgroundColor: '#4c1d95', color: '#c4b5fd' },
 });
+
+// Capture IA, priorités du jour : réservées au premium (vérifié aussi côté serveur).
+export default function CaptureScreenTab() {
+  return (
+    <PremiumGate feature="capture">
+      <CaptureScreen />
+    </PremiumGate>
+  );
+}

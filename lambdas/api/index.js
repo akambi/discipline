@@ -2,13 +2,14 @@
 
 const jwt = require('jsonwebtoken');
 const { DynamoDBClient }                                              = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, QueryCommand, GetCommand, UpdateCommand, PutCommand, DeleteCommand } = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, QueryCommand, GetCommand, UpdateCommand, PutCommand, DeleteCommand, ScanCommand, BatchWriteCommand } = require('@aws-sdk/lib-dynamodb');
 const { LambdaClient, InvokeCommand }                                 = require('@aws-sdk/client-lambda');
 const { v4: uuidv4 }                                                  = require('uuid');
 // Same code as lambdas/pilotage-soir/generateSuggestions.js — duplicated
 // on purpose, each Lambda is deployed as an independent zip (see expo-push.js
 // for the same pattern between push-morning/push-evening).
 const { generateSuggestions }                                         = require('./generateSuggestions');
+const { isPremium, premiumView }                                      = require('./premium');
 
 const REGION            = process.env.DYNAMODB_REGION       || 'us-east-1';
 const TABLE_TASKS       = process.env.TABLE_TASKS           || 'discipline_tasks';
@@ -17,6 +18,8 @@ const TABLE_USERS       = process.env.TABLE_USERS           || 'discipline_users
 const TABLE_PROFILS     = process.env.TABLE_PROFILS         || 'discipline_profils';
 const TABLE_SUGGESTIONS = process.env.TABLE_SUGGESTIONS     || 'discipline_task_suggestions';
 const TABLE_CERCLE_EVENTS = process.env.TABLE_CERCLE_EVENTS || 'discipline_cercle_events';
+const TABLE_CONFIRM_TOKENS = process.env.TABLE_CONFIRM_TOKENS || 'discipline_confirm_tokens';
+const TABLE_MAGIC_TOKENS   = process.env.TABLE_MAGIC_TOKENS   || 'discipline_magic_tokens';
 const CERCLE_EVENTS_LIMIT = 20;
 const JWT_SECRET        = process.env.DISCIPLINE_JWT_SECRET;
 const SOIR_LAMBDA_NAME  = process.env.SOIR_LAMBDA_NAME     || 'discipline-pilotage-soir';
@@ -136,16 +139,57 @@ async function handlePatchTask(event, userId) {
 
   const dateCompletion = statut === 'complete' ? new Date().toISOString() : null;
 
+  // Clearing reconduire on completion stops the task from being forced
+  // back as a top-priority signal on a later reactivation (see
+  // lambdas/pilotage-soir/index.js getActiveTasks / computeSignaux.js).
+  const updateExpression = statut === 'complete'
+    ? 'SET #s = :statut, dateCompletion = :dc, reconduire = :false'
+    : 'SET #s = :statut, dateCompletion = :dc';
+
   await ddb.send(new UpdateCommand({
     TableName: TABLE_TASKS,
     Key: { userId, taskId },
-    UpdateExpression: 'SET #s = :statut, dateCompletion = :dc',
+    UpdateExpression: updateExpression,
     ConditionExpression: 'userId = :uid',
     ExpressionAttributeNames: { '#s': 'statut' },
-    ExpressionAttributeValues: { ':statut': statut, ':dc': dateCompletion, ':uid': userId },
+    ExpressionAttributeValues: {
+      ':statut': statut, ':dc': dateCompletion, ':uid': userId,
+      ...(statut === 'complete' ? { ':false': false } : {}),
+    },
   }));
 
+  if (statut === 'complete') {
+    await removeFromTodaySignaux(userId, taskId).catch(e => {
+      console.error('removeFromTodaySignaux error:', e);
+    });
+  }
+
   return respond(200, { success: true, taskId, statut, dateCompletion });
+}
+
+// A completed task must disappear from "Priorités du jour" right away —
+// GET /priorities/today otherwise serves the frozen nightly snapshot
+// as-is, so a task completed during the day would keep showing until
+// the next nightly pilotage-soir run.
+async function removeFromTodaySignaux(userId, taskId) {
+  const timezone = await getUserTimezone(userId);
+  const today    = getLocalDateString(timezone);
+
+  const res = await ddb.send(new GetCommand({
+    TableName: TABLE_SIGNAUX,
+    Key: { userId, date: today },
+  }));
+  if (!res.Item || !Array.isArray(res.Item.signaux)) return;
+
+  const filtered = res.Item.signaux.filter(s => s.taskId !== taskId);
+  if (filtered.length === res.Item.signaux.length) return;
+
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE_SIGNAUX,
+    Key: { userId, date: today },
+    UpdateExpression: 'SET signaux = :signaux',
+    ExpressionAttributeValues: { ':signaux': filtered },
+  }));
 }
 
 // ─── GET /priorities/today ────────────────────────────────────────────────────
@@ -229,15 +273,147 @@ async function handlePushRegister(event, userId) {
     exprValues[':tz'] = timezone;
   }
 
-  await ddb.send(new UpdateCommand({
-    TableName: TABLE_USERS,
-    Key: { userId },
-    UpdateExpression: updateExpr.join(', '),
-    ExpressionAttributeNames: exprNames,
-    ExpressionAttributeValues: exprValues,
-  }));
+  // attribute_exists : un JWT encore valide après suppression du compte ne
+  // doit pas recréer une ligne utilisateur fantôme.
+  exprNames['#uid'] = 'userId';
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_USERS,
+      Key: { userId },
+      UpdateExpression: updateExpr.join(', '),
+      ConditionExpression: 'attribute_exists(#uid)',
+      ExpressionAttributeNames: exprNames,
+      ExpressionAttributeValues: exprValues,
+    }));
+  } catch (e) {
+    if (e.name === 'ConditionalCheckFailedException') {
+      return respond(404, { error: 'Utilisateur introuvable' });
+    }
+    throw e;
+  }
 
   return respond(200, { success: true });
+}
+
+// ─── POST /push/unregister ────────────────────────────────────────────────────
+// Appelée à la déconnexion : le téléphone ne doit plus recevoir de rappels.
+
+async function handlePushUnregister(userId) {
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_USERS,
+      Key: { userId },
+      UpdateExpression: 'REMOVE expoPushToken',
+      ConditionExpression: 'attribute_exists(userId)',
+    }));
+  } catch (e) {
+    if (e.name !== 'ConditionalCheckFailedException') throw e;
+  }
+  return respond(200, { success: true });
+}
+
+// ─── DELETE /users/me ─────────────────────────────────────────────────────────
+// Suppression complète du compte (exigence App Store 5.1.1(v) / Google Play).
+// La ligne discipline_users est supprimée en DERNIER : en cas d'échec partiel,
+// l'app peut relancer l'appel (le JWT reste valide, l'opération est idempotente).
+// Aucun schedule EventBridge par utilisateur : les rappels sont des règles
+// globales qui scannent discipline_users, supprimer la ligne suffit.
+
+const BATCH_SIZE        = 25;
+const BATCH_MAX_RETRIES = 5;
+
+async function batchDelete(tableName, keys) {
+  for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+    let requests = keys.slice(i, i + BATCH_SIZE).map(Key => ({ DeleteRequest: { Key } }));
+    for (let attempt = 0; requests.length > 0; attempt++) {
+      if (attempt > BATCH_MAX_RETRIES) {
+        throw new Error(`BatchWrite ${tableName} : ${requests.length} suppression(s) non traitée(s)`);
+      }
+      if (attempt > 0) await new Promise(r => setTimeout(r, 100 * 2 ** attempt));
+      const res = await ddb.send(new BatchWriteCommand({ RequestItems: { [tableName]: requests } }));
+      requests = res.UnprocessedItems?.[tableName] || [];
+    }
+  }
+  return keys.length;
+}
+
+async function queryAllKeys(tableName, userId, sortKey) {
+  const keys = [];
+  let ExclusiveStartKey;
+  do {
+    const res = await ddb.send(new QueryCommand({
+      TableName: tableName,
+      KeyConditionExpression: 'userId = :uid',
+      ExpressionAttributeValues: { ':uid': userId },
+      ProjectionExpression: '#pk, #sk',
+      ExpressionAttributeNames: { '#pk': 'userId', '#sk': sortKey },
+      ExclusiveStartKey,
+    }));
+    for (const item of res.Items || []) keys.push({ userId: item.userId, [sortKey]: item[sortKey] });
+    ExclusiveStartKey = res.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+  return keys;
+}
+
+async function scanAllKeys(tableName, attr, value) {
+  const keys = [];
+  let ExclusiveStartKey;
+  do {
+    const res = await ddb.send(new ScanCommand({
+      TableName: tableName,
+      FilterExpression: '#a = :v',
+      ExpressionAttributeNames: { '#a': attr, '#t': 'token' },
+      ExpressionAttributeValues: { ':v': value },
+      ProjectionExpression: '#t',
+      ExclusiveStartKey,
+    }));
+    for (const item of res.Items || []) keys.push({ token: item.token });
+    ExclusiveStartKey = res.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+  return keys;
+}
+
+// Effacement RGPD chez RevenueCat (n'annule PAS l'abonnement store).
+// Optionnel : ignoré tant que REVENUECAT_SECRET_API_KEY n'est pas configurée.
+async function deleteRevenueCatSubscriber(userId) {
+  const key = process.env.REVENUECAT_SECRET_API_KEY;
+  if (!key) return 'skipped';
+  try {
+    const res = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    if (!res.ok && res.status !== 404) {
+      console.error(JSON.stringify({ type: 'revenuecat_delete_failed', userId, status: res.status }));
+      return 'failed';
+    }
+    return 'deleted';
+  } catch (e) {
+    console.error(JSON.stringify({ type: 'revenuecat_delete_failed', userId, error: e.message }));
+    return 'failed';
+  }
+}
+
+async function handleDeleteMe(userId) {
+  const userRes = await ddb.send(new GetCommand({ TableName: TABLE_USERS, Key: { userId } }));
+  const email   = userRes.Item?.email || null;
+
+  const deleted = {};
+  deleted.tasks       = await batchDelete(TABLE_TASKS,       await queryAllKeys(TABLE_TASKS,       userId, 'taskId'));
+  deleted.profils     = await batchDelete(TABLE_PROFILS,     await queryAllKeys(TABLE_PROFILS,     userId, 'profilId'));
+  deleted.signaux     = await batchDelete(TABLE_SIGNAUX,     await queryAllKeys(TABLE_SIGNAUX,     userId, 'date'));
+  deleted.suggestions = await batchDelete(TABLE_SUGGESTIONS, await queryAllKeys(TABLE_SUGGESTIONS, userId, 'suggestionId'));
+  deleted.confirmTokens = await batchDelete(TABLE_CONFIRM_TOKENS, await scanAllKeys(TABLE_CONFIRM_TOKENS, 'userId', userId));
+  deleted.magicTokens   = email
+    ? await batchDelete(TABLE_MAGIC_TOKENS, await scanAllKeys(TABLE_MAGIC_TOKENS, 'email', email))
+    : 0;
+  deleted.revenuecat  = await deleteRevenueCatSubscriber(userId);
+
+  await ddb.send(new DeleteCommand({ TableName: TABLE_USERS, Key: { userId } }));
+  deleted.user = userRes.Item ? 1 : 0;
+
+  console.log(JSON.stringify({ type: 'account_deleted', userId, deleted, ts: new Date().toISOString() }));
+  return respond(200, { success: true, deleted });
 }
 
 // ─── GET /users/me ─────────────────────────────────────────────────────────────
@@ -265,6 +441,7 @@ async function handleGetMe(userId) {
     notifMidiActive:         user.notifMidiActive         !== false,
     notifSoirActive:         user.notifSoirActive         !== false,
     notifConfirmationActive: user.notifConfirmationActive !== false,
+    premium:                 premiumView(user),
   });
 }
 
@@ -768,6 +945,113 @@ async function handlePatchCercleVu(userId) {
   return respond(200, { success: true });
 }
 
+// ─── Premium ──────────────────────────────────────────────────────────────────
+
+async function getUserItem(userId) {
+  const res = await ddb.send(new GetCommand({ TableName: TABLE_USERS, Key: { userId } }));
+  return res.Item || null;
+}
+
+// Routes qui déclenchent un appel IA (coût) : réservées au premium.
+async function requirePremium(userId) {
+  const user = await getUserItem(userId);
+  if (isPremium(user)) return null;
+  return respond(402, { error: 'Fonction réservée à Premium', code: 'premium_required' });
+}
+
+// ─── POST /subscription/sync ──────────────────────────────────────────────────
+// Appelée par l'app juste après un achat ou une restauration : met à jour
+// discipline_users.abonnement depuis l'API REST RevenueCat, sans attendre le
+// webhook (qui reste la source des événements analytiques).
+
+const RC_ENTITLEMENT = 'premium';
+
+function abonnementFromSubscriber(subscriber, now = Date.now()) {
+  const ent = subscriber?.entitlements?.[RC_ENTITLEMENT];
+  if (!ent) return null;
+  const productId = ent.product_identifier;
+  const sub       = subscriber.subscriptions?.[productId] || {};
+  const expiresAt = ent.expires_date || sub.expires_date || null;
+  const expired   = !expiresAt || Date.parse(expiresAt) <= now;
+  const isTrial   = !expired && sub.period_type === 'trial';
+  let status;
+  if (expired)                          status = 'expired';
+  else if (sub.billing_issues_detected_at) status = 'billing_issue';
+  else if (sub.unsubscribe_detected_at)  status = 'cancelled';
+  else                                   status = isTrial ? 'trial' : 'active';
+  return {
+    status,
+    productId,
+    expiresAt,
+    isTrial,
+    store:       sub.store ? String(sub.store).toUpperCase() : null,
+    environment: sub.is_sandbox ? 'SANDBOX' : 'PRODUCTION',
+  };
+}
+
+async function handleSubscriptionSync(userId) {
+  const key = process.env.REVENUECAT_SECRET_API_KEY;
+  if (!key) return respond(503, { error: 'Synchronisation indisponible' });
+
+  const res = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(userId)}`, {
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  if (!res.ok) {
+    console.error(JSON.stringify({ type: 'revenuecat_sync_failed', userId, status: res.status }));
+    return respond(502, { error: 'RevenueCat indisponible' });
+  }
+  const { subscriber } = await res.json();
+
+  const user = await getUserItem(userId);
+  if (!user) return respond(404, { error: 'Utilisateur introuvable' });
+
+  const fresh = abonnementFromSubscriber(subscriber);
+  if (fresh || user.abonnement) {
+    const abonnement = {
+      ...(user.abonnement || {}),           // conserve lastEventId / lastEventAt du webhook
+      ...(fresh || { status: 'expired', isTrial: false }),
+      updatedAt: new Date().toISOString(),
+      syncedAt:  new Date().toISOString(),
+    };
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_USERS,
+      Key: { userId },
+      UpdateExpression: 'SET abonnement = :a',
+      ConditionExpression: 'attribute_exists(userId)',
+      ExpressionAttributeValues: { ':a': abonnement },
+    }));
+    user.abonnement = abonnement;
+  }
+
+  console.log(JSON.stringify({ type: 'revenuecat_sync', userId, status: user.abonnement?.status ?? null }));
+  return respond(200, { premium: premiumView(user) });
+}
+
+// ─── POST /events ─────────────────────────────────────────────────────────────
+// Événements analytiques émis par l'app (les achats viennent du webhook).
+// Une ligne JSON par événement dans CloudWatch, filtrable par type = "analytics".
+
+const CLIENT_EVENTS = new Set(['paywall_viewed', 'restore']);
+
+async function handleEvent(event, userId) {
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+  if (!CLIENT_EVENTS.has(body.event)) return respond(400, { error: 'Événement inconnu' });
+
+  const props = body.props || {};
+  const clean = {};
+  if (typeof props.source === 'string')   clean.source   = props.source.slice(0, 32);
+  if (typeof props.platform === 'string') clean.platform = props.platform.slice(0, 16);
+  if (typeof props.found === 'boolean')   clean.found    = props.found;
+
+  console.log(JSON.stringify({ type: 'analytics', event: body.event, userId, ts: new Date().toISOString(), origin: 'app', ...clean }));
+  return respond(200, { success: true });
+}
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
@@ -785,8 +1069,10 @@ exports.handler = async (event) => {
   if (method === 'GET'  && path.endsWith('/tasks'))                  return handleGetTasks(event, userId);
   if (method === 'PATCH' && path.match(/\/tasks\/[^/]+$/))           return handlePatchTask(event, userId);
   if (method === 'GET'  && path.endsWith('/priorities/today'))       return handleGetPrioritiesToday(userId);
-  if (method === 'POST' && path.endsWith('/priorities/recalculate')) return handleRecalculate(userId);
+  if (method === 'POST' && path.endsWith('/priorities/recalculate')) return (await requirePremium(userId)) || handleRecalculate(userId);
   if (method === 'POST' && path.endsWith('/push/register'))          return handlePushRegister(event, userId);
+  if (method === 'POST' && path.endsWith('/push/unregister'))        return handlePushUnregister(userId);
+  if (method === 'DELETE' && path.endsWith('/users/me'))             return handleDeleteMe(userId);
   if (method === 'GET'  && path.endsWith('/profils'))                return handleGetProfils(userId);
   if (method === 'POST' && path.endsWith('/profils'))                return handleCreateProfils(event, userId);
   if (method === 'PATCH' && path.match(/\/profils\/[^/]+$/))         return handlePatchProfil(event, userId);
@@ -795,7 +1081,9 @@ exports.handler = async (event) => {
   if (method === 'GET'  && path.endsWith('/users/me'))               return handleGetMe(userId);
   if (method === 'PATCH' && path.endsWith('/users/me'))              return handlePatchMe(event, userId);
   if (method === 'POST' && path.endsWith('/priorities/confirm'))     return handleConfirmPriorities(event, userId);
-  if (method === 'POST' && path.match(/\/profils\/[^/]+\/suggestions$/)) return handleGenerateSuggestions(event, userId);
+  if (method === 'POST' && path.match(/\/profils\/[^/]+\/suggestions$/)) return (await requirePremium(userId)) || handleGenerateSuggestions(event, userId);
+  if (method === 'POST' && path.endsWith('/subscription/sync'))      return handleSubscriptionSync(userId);
+  if (method === 'POST' && path.endsWith('/events'))                 return handleEvent(event, userId);
   if (method === 'GET'  && path.endsWith('/suggestions'))            return handleGetSuggestions(userId);
   if (method === 'POST' && path.match(/\/suggestions\/[^/]+\/respond$/)) return handleRespondSuggestion(event, userId);
   if (method === 'GET'  && path.endsWith('/cercle/events'))          return handleGetCercleEvents(userId);

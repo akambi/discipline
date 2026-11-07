@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, TextInput,
   ScrollView, ActivityIndicator, Alert, Platform,
@@ -12,6 +12,7 @@ import {
 import { captureTask } from '../../lib/api';
 import { ProfilBadge, useProfilNames } from '../../lib/profils';
 import { categoryLabel } from '../../lib/labels';
+import { canTranscribeOnDevice, markOnDeviceUnavailable, SPEECH_LANG } from '../../lib/speech';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import PremiumGate from '../../components/PremiumGate';
 
@@ -38,19 +39,34 @@ function CaptureScreen() {
       setScreen('confirm');
     }
   });
+  // Session en cours lancée en mode local (pour basculer en réseau si le moteur local échoue).
+  const onDeviceRun = useRef(false);
+
   useSpeechRecognitionEvent('error', e => {
+    if (onDeviceRun.current && ['language-not-supported', 'service-not-allowed', 'client'].includes(e.error)) {
+      onDeviceRun.current = false;
+      markOnDeviceUnavailable();
+      startRecognition(false);
+      return;
+    }
     setListening(false);
     Alert.alert('Reconnaissance vocale', `Erreur : ${e.message}`);
   });
 
-  function startListening() {
-    setTranscript('');
-    setResult(null);
+  function startRecognition(onDevice: boolean) {
+    onDeviceRun.current = onDevice;
     ExpoSpeechRecognitionModule.start({
-      lang:          'fr-CA',
+      lang:          SPEECH_LANG,
       interimResults: true,
       continuous:     false,
+      ...(onDevice ? { requiresOnDeviceRecognition: true } : {}),
     });
+  }
+
+  async function startListening() {
+    setTranscript('');
+    setResult(null);
+    startRecognition(await canTranscribeOnDevice(SPEECH_LANG));
   }
 
   function stopListening() {

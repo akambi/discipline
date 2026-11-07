@@ -6,11 +6,11 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "pilotage",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#1a1a2e"
+      "backgroundColor": "#14141E"
     },
     "ios": {
       "supportsTablet": false,
@@ -46,7 +46,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#1a1a2e"
+          "color": "#E84034"
         }
       ],
       [
@@ -59,6 +59,7 @@
       "@react-native-community/datetimepicker"
     ],
     "experiments": {
+
       "typedRoutes": true
     },
     "extra": {

@@ -37,6 +37,7 @@ beforeEach(() => {
   ddbMock.reset();
   sesMock.reset();
   process.env.REVIEW_EMAIL = REVIEW_EMAIL;
+  delete process.env.REVIEW_EMAILS;
   process.env.REVIEW_CODE  = REVIEW_CODE;
   ddbMock.on(PutCommand).resolves({});
   ddbMock.on(DeleteCommand).resolves({});
@@ -143,6 +144,48 @@ describe('POST /auth/code', () => {
     delete process.env.REVIEW_CODE;
     const r = await call('/auth/code', { email: REVIEW_EMAIL, code: REVIEW_CODE });
     expect(r.status).toBe(401);
+  });
+});
+
+describe('REVIEW_EMAILS (plusieurs adresses de démo)', () => {
+  beforeEach(() => {
+    delete process.env.REVIEW_EMAIL;
+    process.env.REVIEW_EMAILS = ' Demo1@Example.com, demo2@example.com ,,';
+  });
+
+  test('chaque adresse de la liste passe en mode code, sans email', async () => {
+    for (const email of ['demo1@example.com', 'DEMO2@example.com']) {
+      const r = await call('/auth/magic-link', { email });
+      expect(r.body).toEqual({ success: true, mode: 'code' });
+    }
+    expect(sesMock.commandCalls(SendEmailCommand)).toHaveLength(0);
+  });
+
+  test('bon code avec une adresse de la liste : session ouverte', async () => {
+    const r = await call('/auth/code', { email: 'demo2@example.com', code: REVIEW_CODE });
+    expect(r.status).toBe(200);
+    expect(r.body.token).toBeTruthy();
+  });
+
+  test('adresse hors liste : 401', async () => {
+    const r = await call('/auth/code', { email: 'someone@example.com', code: REVIEW_CODE });
+    expect(r.status).toBe(401);
+  });
+
+  test('REVIEW_EMAIL reste accepté en plus de la liste', async () => {
+    process.env.REVIEW_EMAIL = REVIEW_EMAIL;
+    const r = await call('/auth/code', { email: REVIEW_EMAIL, code: REVIEW_CODE });
+    expect(r.status).toBe(200);
+    const r2 = await call('/auth/code', { email: 'demo1@example.com', code: REVIEW_CODE });
+    expect(r2.status).toBe(200);
+  });
+
+  test('liste vide ou REVIEW_CODE trop court : démo désactivée', async () => {
+    process.env.REVIEW_EMAILS = ' , ';
+    expect((await call('/auth/code', { email: 'demo1@example.com', code: REVIEW_CODE })).status).toBe(401);
+    process.env.REVIEW_EMAILS = 'demo1@example.com';
+    process.env.REVIEW_CODE = 'short';
+    expect((await call('/auth/code', { email: 'demo1@example.com', code: 'short' })).status).toBe(401);
   });
 });
 

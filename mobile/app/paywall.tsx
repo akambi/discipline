@@ -52,7 +52,7 @@ export default function PaywallScreen() {
   // Fermeture : jamais d'impasse — retour à l'app (mode limité si non premium).
   function close() {
     if (router.canGoBack()) router.back();
-    else router.replace('/(tabs)/');
+    else router.replace('/(tabs)');
   }
 
   async function afterEntitlement() {

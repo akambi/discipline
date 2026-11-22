@@ -16,8 +16,9 @@ const APP_DEEP_LINK_BASE  = process.env.APP_DEEP_LINK_BASE || 'pilotage://verify
 const TOKEN_TTL_SECONDS   = 15 * 60; // 15 minutes
 const JWT_EXPIRES_IN      = '30d';
 
-// Compte de démo pour la review Apple (REVIEW_EMAIL / REVIEW_CODE, lus à
-// chaque appel). Pour cette seule adresse : pas d'email, connexion par code.
+// Comptes de démo pour la review (REVIEW_EMAILS, liste séparée par des virgules,
+// et/ou REVIEW_EMAIL ; un seul REVIEW_CODE ; lus à chaque appel). Pour ces
+// adresses : pas d'email, connexion par code.
 const DEMO_MIN_CODE_LENGTH   = 8;
 const DEMO_MAX_FAILURES      = 10;
 const DEMO_LOCKOUT_SECONDS   = 60 * 60;
@@ -26,15 +27,20 @@ const DEMO_LOCKOUT_SECONDS   = 60 * 60;
 const DEMO_LOCKOUT_KEY       = 'demo_lockout';
 
 function getReviewConfig() {
-  const email = (process.env.REVIEW_EMAIL || '').toLowerCase().trim();
-  const code  = process.env.REVIEW_CODE || '';
-  if (!email || code.length < DEMO_MIN_CODE_LENGTH) return null;
-  return { email, code };
+  const emails = new Set(
+    [process.env.REVIEW_EMAILS, process.env.REVIEW_EMAIL]
+      .flatMap(v => String(v || '').split(','))
+      .map(e => e.toLowerCase().trim())
+      .filter(Boolean),
+  );
+  const code = process.env.REVIEW_CODE || '';
+  if (emails.size === 0 || code.length < DEMO_MIN_CODE_LENGTH) return null;
+  return { emails, code };
 }
 
 function isReviewEmail(email) {
   const cfg = getReviewConfig();
-  return !!cfg && email === cfg.email;
+  return !!cfg && cfg.emails.has(email);
 }
 
 function safeEqual(a, b) {
@@ -231,7 +237,7 @@ async function handleCode(body) {
   const code  = String(body.code || '').trim();
   const cfg   = getReviewConfig();
 
-  if (!cfg || email !== cfg.email) {
+  if (!cfg || !cfg.emails.has(email)) {
     logDemo('rejected_not_review_email');
     return respond(401, { error: 'Code invalide' });
   }

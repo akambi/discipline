@@ -21,6 +21,7 @@
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "RedSignal transcrit ta voix en texte pour créer tes tâches.",
         "NSMicrophoneUsageDescription": "RedSignal utilise le micro pour que tu puisses dicter tes tâches.",
+        "NSPhotoLibraryUsageDescription": "RedSignal n'accède pas à ta photothèque. Cette autorisation n'est jamais demandée par l'app.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -36,7 +37,8 @@
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "com.google.android.gms.permission.AD_ID"
       ]
     },
     "plugins": [

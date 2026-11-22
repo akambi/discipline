@@ -59,7 +59,7 @@ export default function AuthEmailScreen() {
         prenom:   data.prenom,
         timezone: data.timezone,
       });
-      router.replace(data.isNew ? '/(onboarding)/welcome' : '/(tabs)/');
+      router.replace(data.isNew ? '/(onboarding)/welcome' : '/(tabs)');
     } catch (e: any) {
       Alert.alert('Erreur', e.message ?? 'Code invalide');
     } finally {

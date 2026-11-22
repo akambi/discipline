@@ -24,7 +24,7 @@ export default function TabsLayout() {
 
   // Redirect to auth if not logged in
   useEffect(() => {
-    if (!user) router.replace('/(auth)/');
+    if (!user) router.replace('/(auth)');
   }, [user]);
 
   // Handle tap on push notification

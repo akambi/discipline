@@ -57,7 +57,7 @@ export default function TasksScreen() {
   }
 
   async function handleMarkComplete(task: Task) {
-  const newStatut = task.statut === 'en_cours' ? 'complete' : 'en_cours';
+  const newStatut: Task['statut'] = task.statut === 'en_cours' ? 'complete' : 'en_cours';
   console.log('🔵 Avant appel, taskId:', task.taskId, 'newStatut:', newStatut);
   try {
     const result = await markTaskComplete(task.taskId, newStatut);

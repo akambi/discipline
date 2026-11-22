@@ -23,7 +23,7 @@ export default function VerifyScreen() {
           prenom:   data.prenom,
           timezone: data.timezone,
         });
-        router.replace(data.isNew ? '/(onboarding)/welcome' : '/(tabs)/');
+        router.replace(data.isNew ? '/(onboarding)/welcome' : '/(tabs)');
       })
       .catch(e => setError(e.message ?? 'Lien invalide ou expiré'));
   }, [token]);
@@ -34,7 +34,7 @@ export default function VerifyScreen() {
         <Text style={styles.emoji}>❌</Text>
         <Text style={styles.title}>Lien invalide</Text>
         <Text style={styles.subtitle}>{error}</Text>
-        <TouchableOpacity style={styles.btn} onPress={() => router.replace('/(auth)/')}>
+        <TouchableOpacity style={styles.btn} onPress={() => router.replace('/(auth)')}>
           <Text style={styles.btnText}>Demander un nouveau lien</Text>
         </TouchableOpacity>
       </View>

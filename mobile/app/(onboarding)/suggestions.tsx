@@ -12,7 +12,7 @@ export default function OnboardingSuggestionsScreen() {
   }, [raw]);
 
   function finish() {
-    router.replace('/(tabs)/');
+    router.replace('/(tabs)');
   }
 
   return (

@@ -70,7 +70,7 @@ export default function ObjectifsScreen() {
       if (allSuggestions.length > 0) {
         router.replace({ pathname: '/(onboarding)/suggestions', params: { suggestions: JSON.stringify(allSuggestions) } });
       } else {
-        router.replace('/(tabs)/');
+        router.replace('/(tabs)');
       }
     } catch (e: any) {
       Alert.alert('Erreur', e.message ?? 'Impossible de créer tes réalisations');
@@ -80,7 +80,7 @@ export default function ObjectifsScreen() {
   }
 
   function handleSkip() {
-    router.replace('/(tabs)/');
+    router.replace('/(tabs)');
   }
 
   return (

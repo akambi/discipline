@@ -269,7 +269,7 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: async () => {
           await signOut();
-          router.replace('/(auth)/');
+          router.replace('/(auth)');
         },
       },
     ]);
@@ -327,7 +327,7 @@ export default function SettingsScreen() {
     }
     await signOut({ skipServer: true });
     setDeletingAccount(false);
-    router.replace('/(auth)/');
+    router.replace('/(auth)');
     Alert.alert('Compte supprimé', 'Ton compte et toutes tes données ont été supprimés.');
   }
 

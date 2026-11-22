@@ -169,7 +169,9 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
   }
 }
 
-async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1) {
+const SOURCES = new Set(['soir', 'rituel', 'manuel']);
+
+async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1, source = 'soir') {
   const [tasks, profils] = await Promise.all([
     getActiveTasks(userId),
     getProfilsActifs(userId),
@@ -177,23 +179,32 @@ async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1) {
 
   await ensureSuggestionsForEmptyProfils(userId, profils, tasks);
 
+  const date = getLocalDateString(timezone, dayOffset);
+
   if (tasks.length === 0 || profils.length === 0) {
     console.log(`Skipping ${userId}: ${tasks.length} tasks, ${profils.length} profils`);
-    return null;
+    return { userId, date, signaux: [], empty: true };
   }
 
   const dominant   = profils.find(p => p.priorite === 1) || profils[0];
   const secondaire = profils.find(p => p.priorite === 2) || null;
 
   const signaux = await computeSignaux(dominant, secondaire, tasks);
-  const date = getLocalDateString(timezone, dayOffset);
 
+  // signauxInitiaux : copie figée. `signaux` perd les tâches terminées dans la
+  // journée (removeFromTodaySignaux) ; le bilan du rituel a besoin de la liste
+  // d'origine pour les réafficher cochées.
   await ddb.send(new PutCommand({
     TableName: TABLE_SIGNAUX,
-    Item: { userId, date, signaux, createdAt: new Date().toISOString() },
+    Item: {
+      userId, date, signaux,
+      signauxInitiaux: signaux,
+      source: SOURCES.has(source) ? source : 'soir',
+      createdAt: new Date().toISOString(),
+    },
   }));
 
-  console.log(`Signaux sauvegardés pour ${userId} — date ${date}`);
+  console.log(`Signaux sauvegardés pour ${userId} — date ${date} (${source})`);
   return { userId, date, signaux };
 }
 
@@ -216,8 +227,7 @@ exports.handler = async (event = {}) => {
       return { userId: event.userId, signaux: [], skipped: 'non_premium' };
     }
     const timezone = user?.timezone ?? DEFAULT_TIMEZONE;
-    const result   = await processUser(event.userId, timezone, dayOffset);
-    return result || { userId: event.userId, signaux: [] };
+    return processUser(event.userId, timezone, dayOffset, event.source);
   }
 
   // EventBridge cron — process all active users
@@ -236,7 +246,7 @@ exports.handler = async (event = {}) => {
     try {
       const timezone = user.timezone ?? DEFAULT_TIMEZONE;
       const result   = await processUser(user.userId, timezone, dayOffset);
-      if (result) results.push(result);
+      if (!result.empty) results.push(result);
     } catch (e) {
       console.error(`Erreur pour ${user.userId}:`, e);
     }

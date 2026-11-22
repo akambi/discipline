@@ -12,11 +12,12 @@
  */
 
 const { DynamoDBClient }                               = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, ScanCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, ScanCommand, UpdateCommand, GetCommand } = require('@aws-sdk/lib-dynamodb');
 const { LambdaClient, InvokeCommand }                  = require('@aws-sdk/client-lambda');
 
 const REGION           = process.env.DYNAMODB_REGION  || 'us-east-1';
 const TABLE_USERS      = process.env.TABLE_USERS      || 'discipline_users';
+const TABLE_SIGNAUX    = process.env.TABLE_SIGNAUX    || 'discipline_signaux_soir';
 const SOIR_LAMBDA_NAME = process.env.SOIR_LAMBDA_NAME  || 'discipline-pilotage-soir';
 
 const DEFAULT_HEURE_NOTIF_SOIR = '21:00';
@@ -30,6 +31,7 @@ const lambda = new LambdaClient({ region: REGION });
 // Reuse expo-push helper (same code — could be a shared layer in production)
 const { sendExpoPush } = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
+const { messagesFor, handleTickets, hasPushToken } = require('./push-tokens');
 
 function getLocalHHMM(timezone) {
   try {
@@ -52,12 +54,13 @@ function isWithinWindow(nowHHMM, targetHHMM, toleranceMinutes = WINDOW_TOLERANCE
   return Math.min(diff, 1440 - diff) <= toleranceMinutes;
 }
 
-function getLocalDateString(timezone) {
+function getLocalDateString(timezone, dayOffset = 0) {
+  const target = new Date(Date.now() + dayOffset * 86400 * 1000);
   try {
     const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
-    return formatter.format(new Date());
+    return formatter.format(target);
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return target.toISOString().slice(0, 10);
   }
 }
 
@@ -92,6 +95,21 @@ async function computeSignauxPourDemain(userId) {
   return result.signaux || [];
 }
 
+// Priorités déjà calculées par le rituel de fin de journée : réutilisées si
+// aucune tâche n'a changé depuis (capture, PATCH/DELETE /tasks mettent à jour
+// user.tasksUpdatedAt). Évite un second appel IA et 3 priorités différentes de
+// celles que l'utilisateur vient de voir dans le rituel.
+async function signauxRituelReutilisables(user, tz) {
+  const res  = await ddb.send(new GetCommand({
+    TableName: TABLE_SIGNAUX,
+    Key: { userId: user.userId, date: getLocalDateString(tz, 1) },
+  }));
+  const item = res?.Item;
+  if (item?.source !== 'rituel' || !item.signaux?.length || !item.createdAt) return null;
+  if (user.tasksUpdatedAt && user.tasksUpdatedAt >= item.createdAt) return null;
+  return item.signaux;
+}
+
 exports.handler = async () => {
   const usersRes = await ddb.send(new ScanCommand({
     TableName: TABLE_USERS,
@@ -100,7 +118,7 @@ exports.handler = async () => {
   }));
 
   // Rappels réservés au premium (pas de push ni d'appel IA pour les autres).
-  const withToken = (usersRes.Items || []).filter(u => u.expoPushToken);
+  const withToken = (usersRes.Items || []).filter(hasPushToken);
   const users     = withToken.filter(u => isPremium(u));
   logSkipNonPremium('discipline-push-evening', withToken.length - users.length);
   const messages = [];
@@ -117,19 +135,20 @@ exports.handler = async () => {
 
     let signaux;
     try {
-      signaux = await computeSignauxPourDemain(user.userId);
+      signaux = await signauxRituelReutilisables(user, tz);
+      if (signaux) console.log(JSON.stringify({ type: 'evening_reuse_rituel', userId: user.userId }));
+      else signaux = await computeSignauxPourDemain(user.userId);
     } catch (e) {
       console.error(`Erreur invocation pilotage-soir pour ${user.userId}:`, e);
       continue;
     }
     if (signaux.length === 0) continue;
 
-    messages.push({
-      to:    user.expoPushToken,
+    messages.push(...messagesFor(user, {
       title: 'Tes 3 priorités de demain',
       body:  formatSignauxSummary(signaux),
       data:  { screen: 'priorities' },
-    });
+    }));
 
     await ddb.send(new UpdateCommand({
       TableName: TABLE_USERS,
@@ -142,6 +161,7 @@ exports.handler = async () => {
   if (messages.length > 0) {
     const results = await sendExpoPush(messages);
     console.log(`Sent ${messages.length} evening push(es)`, results);
+    await handleTickets(ddb, TABLE_USERS, 'discipline-push-evening', messages, results);
   } else {
     console.log('No evening pushes to send at this time');
   }

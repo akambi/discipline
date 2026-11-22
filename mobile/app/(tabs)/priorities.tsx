@@ -9,24 +9,10 @@ import {
   fetchPrioritiesToday, recalculatePriorities, fetchSuggestions, fetchProfils, fetchCercleEvents,
   Signal, Suggestion,
 } from '../../lib/api';
-import { ProfilBadge, useProfilNames } from '../../lib/profils';
+import { useProfilNames } from '../../lib/profils';
 import PremiumGate from '../../components/PremiumGate';
-
-const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  critique:    { bg: '#450a0a', text: '#f87171', label: '🔴 Critique' },
-  important:   { bg: '#1c1917', text: '#fb923c', label: '🟠 Important' },
-  opportunite: { bg: '#0f2c1f', text: '#4ade80', label: '🟢 Opportunité' },
-};
-
-// `date` is a "YYYY-MM-DD" string with no time component. Parsing it with
-// `new Date(date)` treats it as UTC midnight, which JS then renders in the
-// device's local timezone — a day early in any negative-offset timezone
-// (e.g. Montreal). Building the Date from its parts uses the local
-// constructor instead, so the calendar day never shifts.
-function formatLocalDate(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString('fr-CA', { weekday: 'long', month: 'long', day: 'numeric' });
-}
+import SignalCard from '../../components/SignalCard';
+import { formatLocalDate } from '../../lib/labels';
 
 function PrioritiesScreen() {
   const [signaux,       setSignaux]       = useState<Signal[]>([]);
@@ -81,17 +67,7 @@ function PrioritiesScreen() {
   }
 
   function renderSignal(signal: Signal, index: number) {
-    const style = SIGNAL_STYLES[signal.signal] ?? SIGNAL_STYLES.opportunite;
-    return (
-      <View key={signal.taskId} style={[styles.card, { backgroundColor: style.bg }]}>
-        <View style={styles.cardHeader}>
-          <Text style={[styles.rank, { color: style.text }]}>#{index + 1}</Text>
-          <Text style={[styles.signalLabel, { color: style.text }]}>{style.label}</Text>
-          <ProfilBadge profilId={signal.profilLie} style={styles.profilBadge} />
-        </View>
-        <Text style={styles.content}>{signal.content}</Text>
-      </View>
-    );
+    return <SignalCard key={signal.taskId} signal={signal} index={index} />;
   }
 
   return (
@@ -204,18 +180,6 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#78350f',
   },
   contrainteBannerText: { color: '#fbbf24', fontSize: 14, lineHeight: 20 },
-  card: {
-    borderRadius: 16, padding: 18, marginBottom: 14,
-    borderWidth: 1, borderColor: '#ffffff15',
-  },
-  cardHeader:   { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  rank:         { fontSize: 20, fontWeight: '800' },
-  signalLabel:  { fontSize: 13, fontWeight: '700' },
-  profilBadge: {
-    marginLeft: 'auto', backgroundColor: '#4c1d95', color: '#c4b5fd',
-    fontSize: 12, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10,
-  },
-  content:    { color: '#fff', fontSize: 17, lineHeight: 24, marginBottom: 8 },
   emptyBox: { alignItems: 'center', marginTop: 60, paddingHorizontal: 32 },
   emptyIcon:  { fontSize: 64, marginBottom: 16 },
   emptyTitle: { fontSize: 20, fontWeight: '700', color: '#fff', marginBottom: 12 },

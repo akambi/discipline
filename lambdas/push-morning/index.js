@@ -11,6 +11,7 @@ const { DynamoDBClient }                                             = require('
 const { DynamoDBDocumentClient, ScanCommand, GetCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { sendExpoPush }                                               = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
+const { messagesFor, handleTickets, hasPushToken } = require('./push-tokens');
 
 const REGION        = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_USERS   = process.env.TABLE_USERS     || 'discipline_users';
@@ -74,7 +75,7 @@ exports.handler = async () => {
   }));
 
   // Rappels réservés au premium (pas de push ni d'appel IA pour les autres).
-  const withToken = (usersRes.Items || []).filter(u => u.expoPushToken);
+  const withToken = (usersRes.Items || []).filter(hasPushToken);
   const users     = withToken.filter(u => isPremium(u));
   logSkipNonPremium('discipline-push-morning', withToken.length - users.length);
   const messages = [];
@@ -99,12 +100,11 @@ exports.handler = async () => {
     const signaux = sigRes.Item?.signaux || [];
     if (signaux.length === 0) continue;
 
-    messages.push({
-      to:    user.expoPushToken,
+    messages.push(...messagesFor(user, {
       title: 'Tes 3 priorités du jour',
       body:  formatSignauxSummary(signaux),
       data:  { screen: 'priorities' },
-    });
+    }));
 
     // Mark sent
     await ddb.send(new UpdateCommand({
@@ -118,6 +118,7 @@ exports.handler = async () => {
   if (messages.length > 0) {
     const results = await sendExpoPush(messages);
     console.log(`Sent ${messages.length} morning push(es)`, results);
+    await handleTickets(ddb, TABLE_USERS, 'discipline-push-morning', messages, results);
   } else {
     console.log('No morning pushes to send at this time');
   }

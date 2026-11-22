@@ -1,0 +1,11 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "Y8W4BZQGS8.com.akambi.pilotage",
+        "paths": ["/verify", "/verify/*", "/rituel", "/rituel/*"]
+      }
+    ]
+  }
+}

@@ -154,7 +154,7 @@ describe('push', () => {
   test('/push/unregister retire le token', async () => {
     const r = await call('POST', '/push/unregister');
     expect(r.status).toBe(200);
-    expect(ddbMock.commandCalls(UpdateCommand)[0].args[0].input.UpdateExpression).toBe('REMOVE expoPushToken');
+    expect(ddbMock.commandCalls(UpdateCommand)[0].args[0].input.UpdateExpression).toMatch(/REMOVE expoPushToken$/);
   });
 
   test('/push/unregister sur compte supprimé : 200', async () => {

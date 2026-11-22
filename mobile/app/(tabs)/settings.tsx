@@ -489,7 +489,7 @@ export default function SettingsScreen() {
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Confirmation de fin de journée</Text>
+              <Text style={styles.label}>Rituel de fin de journée</Text>
             </View>
             <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureNotifConfirmation' ? null : 'heureNotifConfirmation')}>
               <Text style={styles.value}>{heureNotifConfirmation}</Text>
@@ -548,7 +548,7 @@ export default function SettingsScreen() {
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>Téléphone (optionnel)</Text>
-              <Text style={styles.hint}>Si renseigné, la confirmation du soir arrive par SMS plutôt que par notification.</Text>
+              <Text style={styles.hint}>Si renseigné, le rituel du soir arrive par SMS plutôt que par notification.</Text>
               <TextInput
                 style={styles.input}
                 value={phoneNumber}

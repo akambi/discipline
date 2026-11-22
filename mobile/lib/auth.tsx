@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { unregisterPushToken } from './api';
+import { clearStoredPushToken, getStoredPushToken } from './push';
 
 interface AuthUser {
   token:    string;
@@ -42,8 +43,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Le téléphone ne doit plus recevoir de rappels une fois déconnecté.
     // Best-effort : un échec réseau ne bloque jamais la déconnexion.
     if (!opts.skipServer) {
-      await unregisterPushToken().catch(e => console.warn('unregisterPushToken:', e));
+      // Ne retire que cet appareil (l'iPhone et l'Android sont indépendants).
+      const token = await getStoredPushToken().catch(() => null);
+      await unregisterPushToken(token).catch(e => console.warn('unregisterPushToken:', e));
     }
+    await clearStoredPushToken().catch(() => {});
     await AsyncStorage.multiRemove(['auth_user', 'jwt_token']);
     setUser(null);
   }

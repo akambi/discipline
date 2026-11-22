@@ -1,18 +1,14 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, TextInput,
   ScrollView, ActivityIndicator, Alert, Platform,
   KeyboardAvoidingView, TouchableWithoutFeedback, Keyboard,
 } from 'react-native';
-import { useFocusEffect } from 'expo-router';
-import {
-  ExpoSpeechRecognitionModule,
-  useSpeechRecognitionEvent,
-} from 'expo-speech-recognition';
+import { router, useFocusEffect, type Href } from 'expo-router';
 import { captureTask } from '../../lib/api';
 import { ProfilBadge, useProfilNames } from '../../lib/profils';
 import { categoryLabel } from '../../lib/labels';
-import { canTranscribeOnDevice, markOnDeviceUnavailable, SPEECH_LANG } from '../../lib/speech';
+import { useDictation } from '../../lib/useDictation';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import PremiumGate from '../../components/PremiumGate';
 
@@ -23,54 +19,18 @@ function CaptureScreen() {
   // Réalisation créée ou supprimée ailleurs : liste des noms à jour pour l'étiquette du résultat.
   useFocusEffect(useCallback(() => { refreshProfilNames(); }, [refreshProfilNames]));
   const [screen,     setScreen]     = useState<Screen>('capture');
-  const [listening,  setListening]  = useState(false);
-  const [transcript, setTranscript] = useState('');
   const [editedText, setEditedText] = useState('');
   const [loading,    setLoading]    = useState(false);
   const [result,     setResult]     = useState<{ category: string; profilLie: string | null } | null>(null);
 
-  useSpeechRecognitionEvent('start',  () => setListening(true));
-  useSpeechRecognitionEvent('end',    () => setListening(false));
-  useSpeechRecognitionEvent('result', e => {
-    const text = e.results[0]?.transcript ?? '';
-    setTranscript(text);
-    if (e.isFinal && text) {
-      setEditedText(text);
-      setScreen('confirm');
-    }
-  });
-  // Session en cours lancée en mode local (pour basculer en réseau si le moteur local échoue).
-  const onDeviceRun = useRef(false);
-
-  useSpeechRecognitionEvent('error', e => {
-    if (onDeviceRun.current && ['language-not-supported', 'service-not-allowed', 'client'].includes(e.error)) {
-      onDeviceRun.current = false;
-      markOnDeviceUnavailable();
-      startRecognition(false);
-      return;
-    }
-    setListening(false);
-    Alert.alert('Reconnaissance vocale', `Erreur : ${e.message}`);
+  const { listening, transcript, setTranscript, start, stop: stopListening } = useDictation(text => {
+    setEditedText(text);
+    setScreen('confirm');
   });
 
-  function startRecognition(onDevice: boolean) {
-    onDeviceRun.current = onDevice;
-    ExpoSpeechRecognitionModule.start({
-      lang:          SPEECH_LANG,
-      interimResults: true,
-      continuous:     false,
-      ...(onDevice ? { requiresOnDeviceRecognition: true } : {}),
-    });
-  }
-
-  async function startListening() {
-    setTranscript('');
+  function startListening() {
     setResult(null);
-    startRecognition(await canTranscribeOnDevice(SPEECH_LANG));
-  }
-
-  function stopListening() {
-    ExpoSpeechRecognitionModule.stop();
+    start();
   }
 
   async function handleConfirm() {
@@ -203,6 +163,12 @@ function CaptureScreen() {
                 <Text style={styles.btnText}>Continuer →</Text>
               </TouchableOpacity>
             ) : null}
+
+            {!listening && (
+              <TouchableOpacity style={styles.rituelBtn} onPress={() => router.push('/rituel?src=bouton' as Href)}>
+                <Text style={styles.rituelBtnText}>🌙  Rituel de fin de journée</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </TouchableWithoutFeedback>
       </KeyboardAvoidingView>
@@ -260,6 +226,12 @@ const styles = StyleSheet.create({
     paddingVertical: 6, paddingHorizontal: 14, borderRadius: 20, fontSize: 14,
   },
   badgeProfil: { backgroundColor: '#4c1d95', color: '#c4b5fd' },
+  rituelBtn: {
+    marginTop: 'auto', alignSelf: 'stretch', alignItems: 'center',
+    paddingVertical: 14, borderRadius: 12,
+    backgroundColor: '#16213e', borderWidth: 1, borderColor: '#2d2d4e',
+  },
+  rituelBtnText: { color: '#c4b5fd', fontSize: 16, fontWeight: '600' },
 });
 
 // Capture IA, priorités du jour : réservées au premium (vérifié aussi côté serveur).

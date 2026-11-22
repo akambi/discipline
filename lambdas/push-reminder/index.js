@@ -17,6 +17,7 @@ const { DynamoDBClient }                                             = require('
 const { DynamoDBDocumentClient, ScanCommand, GetCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { sendExpoPush }                                               = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
+const { messagesFor, handleTickets, hasPushToken } = require('./push-tokens');
 
 const REGION        = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_USERS   = process.env.TABLE_USERS     || 'discipline_users';
@@ -65,7 +66,7 @@ exports.handler = async () => {
   }));
 
   // Rappels réservés au premium (pas de push ni d'appel IA pour les autres).
-  const withToken = (usersRes.Items || []).filter(u => u.expoPushToken);
+  const withToken = (usersRes.Items || []).filter(hasPushToken);
   const users     = withToken.filter(u => isPremium(u));
   logSkipNonPremium('discipline-push-reminder', withToken.length - users.length);
   const messages = [];
@@ -90,8 +91,7 @@ exports.handler = async () => {
     const critique = signaux.find(s => s.signal === 'critique');
     if (!critique) continue; // no critique signal today => nothing to send
 
-    messages.push({
-      to:    user.expoPushToken,
+    messages.push(...messagesFor(user, {
       title: 'Signal critique du jour',
       body:  critique.question || critique.content,
       data:  {
@@ -102,7 +102,7 @@ exports.handler = async () => {
         profilLie:        critique.profilLie,
         nonNegociableLie: critique.nonNegociableLie,
       },
-    });
+    }));
 
     await ddb.send(new UpdateCommand({
       TableName: TABLE_USERS,
@@ -115,6 +115,7 @@ exports.handler = async () => {
   if (messages.length > 0) {
     const results = await sendExpoPush(messages);
     console.log(`Sent ${messages.length} reminder push(es)`, results);
+    await handleTickets(ddb, TABLE_USERS, 'discipline-push-reminder', messages, results);
   } else {
     console.log('No reminder pushes to send at this time');
   }

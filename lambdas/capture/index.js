@@ -2,7 +2,7 @@
 
 const jwt      = require('jsonwebtoken');
 const { DynamoDBClient }                                        = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, QueryCommand, PutCommand, GetCommand } = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, QueryCommand, PutCommand, GetCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { v4: uuidv4 }                                             = require('uuid');
 const { extractTask }                                            = require('./extractTask');
 const { isPremium }                                              = require('./premium');
@@ -14,6 +14,34 @@ const TABLE_USERS   = process.env.TABLE_USERS      || 'discipline_users';
 const JWT_SECRET    = process.env.DISCIPLINE_JWT_SECRET;
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
+
+// clientTaskId : identifiant généré par l'app (file hors ligne du rituel). Le
+// renvoi d'une tâche déjà enregistrée renvoie la tâche existante, sans nouvel
+// appel IA ni doublon.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TASK_SOURCES = new Set(['capture', 'rituel']);
+
+function taskResponse(task) {
+  return respond(200, {
+    success:          true,
+    taskId:           task.taskId,
+    category:         task.category,
+    profilLie:        task.profilLie,
+    nonNegociableLie: task.nonNegociableLie,
+  });
+}
+
+// Lu par push-evening : les priorités calculées par le rituel ne sont
+// réutilisées à 21 h que si aucune tâche n'a changé depuis.
+async function touchTasksUpdatedAt(userId) {
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE_USERS,
+    Key: { userId },
+    UpdateExpression: 'SET tasksUpdatedAt = :now',
+    ConditionExpression: 'attribute_exists(userId)',
+    ExpressionAttributeValues: { ':now': new Date().toISOString() },
+  })).catch(e => console.error('tasksUpdatedAt error:', e.name));
+}
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -66,9 +94,12 @@ exports.handler = async (event) => {
     return respond(400, { error: 'Corps JSON invalide' });
   }
 
-  const { content } = body;
+  const { content, clientTaskId, source } = body;
   if (!content) {
     return respond(400, { error: 'content est requis' });
+  }
+  if (clientTaskId !== undefined && (typeof clientTaskId !== 'string' || !UUID_RE.test(clientTaskId))) {
+    return respond(400, { error: 'clientTaskId doit être un UUID v4' });
   }
 
   // Capture = appel IA (coût) : réservée au premium, vérifié côté serveur
@@ -76,6 +107,11 @@ exports.handler = async (event) => {
   const userRes = await ddb.send(new GetCommand({ TableName: TABLE_USERS, Key: { userId } }));
   if (!isPremium(userRes.Item)) {
     return respond(402, { error: 'Fonction réservée à Premium', code: 'premium_required' });
+  }
+
+  if (clientTaskId) {
+    const existing = await ddb.send(new GetCommand({ TableName: TABLE_TASKS, Key: { userId, taskId: clientTaskId } }));
+    if (existing.Item) return taskResponse(existing.Item);
   }
 
   const profilsActifs = await getProfilsActifs(userId);
@@ -88,7 +124,7 @@ exports.handler = async (event) => {
 
   const extracted = await extractTask(content, profilsActifs);
 
-  const taskId = uuidv4();
+  const taskId = clientTaskId || uuidv4();
   const task = {
     userId,
     taskId,
@@ -100,15 +136,22 @@ exports.handler = async (event) => {
     statut:           'en_cours',
     createdAt:        new Date().toISOString(),
     dateCompletion:   null,
+    ...(TASK_SOURCES.has(source) ? { source } : {}),
   };
 
-  await ddb.send(new PutCommand({ TableName: TABLE_TASKS, Item: task }));
+  try {
+    await ddb.send(new PutCommand({
+      TableName: TABLE_TASKS,
+      Item: task,
+      ...(clientTaskId ? { ConditionExpression: 'attribute_not_exists(taskId)' } : {}),
+    }));
+  } catch (e) {
+    // Deux renvois simultanés de la même tâche : le premier a gagné.
+    if (e.name !== 'ConditionalCheckFailedException') throw e;
+    const existing = await ddb.send(new GetCommand({ TableName: TABLE_TASKS, Key: { userId, taskId } }));
+    return taskResponse(existing.Item || task);
+  }
 
-  return respond(200, {
-    success: true,
-    taskId,
-    category:         task.category,
-    profilLie:        task.profilLie,
-    nonNegociableLie: task.nonNegociableLie,
-  });
+  await touchTasksUpdatedAt(userId);
+  return taskResponse(task);
 };

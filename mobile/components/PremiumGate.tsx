@@ -14,6 +14,11 @@ const FEATURES = {
     title: 'Tes priorités du jour sont réservées à Premium',
     text: 'Chaque soir, RedSignal choisit les 3 tâches qui font vraiment avancer tes réalisations.',
   },
+  rituel: {
+    icon: '🌙',
+    title: 'Le rituel de fin de journée est réservé à Premium',
+    text: 'Deux minutes chaque soir : bilan de ta journée, tout ce que tu as en tête, et tes 3 priorités de demain.',
+  },
 } as const;
 
 /**
@@ -21,7 +26,12 @@ const FEATURES = {
  * « Fonction Premium » avec accès au paywall (jamais d'impasse : les autres
  * onglets restent accessibles).
  */
-export default function PremiumGate({ feature, children }: { feature: keyof typeof FEATURES; children: React.ReactNode }) {
+export default function PremiumGate({ feature, children, onClose }: {
+  feature: keyof typeof FEATURES;
+  children: React.ReactNode;
+  /** Écran plein écran (rituel) : bouton pour revenir à l'app. */
+  onClose?: () => void;
+}) {
   const { isPremium, ready, openPaywall } = usePremium();
 
   if (isPremium) return <>{children}</>;
@@ -44,7 +54,13 @@ export default function PremiumGate({ feature, children }: { feature: keyof type
         <TouchableOpacity style={styles.btn} onPress={() => openPaywall('locked_feature')}>
           <Text style={styles.btnText}>Découvrir Premium</Text>
         </TouchableOpacity>
-        <Text style={styles.hint}>Tes tâches et tes réglages restent accessibles dans les autres onglets.</Text>
+        {onClose ? (
+          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <Text style={styles.closeText}>Plus tard</Text>
+          </TouchableOpacity>
+        ) : (
+          <Text style={styles.hint}>Tes tâches et tes réglages restent accessibles dans les autres onglets.</Text>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -60,4 +76,6 @@ const styles = StyleSheet.create({
   btn:       { backgroundColor: '#6c63ff', borderRadius: 14, paddingVertical: 16, paddingHorizontal: 24, alignSelf: 'stretch', alignItems: 'center' },
   btnText:   { color: '#fff', fontSize: 17, fontWeight: '700' },
   hint:      { color: '#666', fontSize: 13, textAlign: 'center', marginTop: 16 },
+  closeBtn:  { marginTop: 16, padding: 8 },
+  closeText: { color: '#888', fontSize: 15 },
 });

@@ -163,8 +163,52 @@ async function handlePatchTask(event, userId) {
       console.error('removeFromTodaySignaux error:', e);
     });
   }
+  await touchTasksUpdatedAt(userId);
 
   return respond(200, { success: true, taskId, statut, dateCompletion });
+}
+
+// Lu par push-evening : les priorités calculées par le rituel ne sont
+// réutilisées à 21 h que si aucune tâche n'a changé depuis.
+async function touchTasksUpdatedAt(userId) {
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE_USERS,
+    Key: { userId },
+    UpdateExpression: 'SET tasksUpdatedAt = :now',
+    ConditionExpression: 'attribute_exists(userId)',
+    ExpressionAttributeValues: { ':now': new Date().toISOString() },
+  })).catch(e => console.error('tasksUpdatedAt error:', e.name));
+}
+
+// ─── DELETE /tasks/:taskId ────────────────────────────────────────────────────
+// Tâche capturée par erreur (rituel). Retirée aussi des priorités du jour et
+// de demain pour ne pas laisser une carte orpheline.
+
+async function handleDeleteTask(event, userId) {
+  const path   = event.path || event.rawPath || '';
+  const taskId = path.split('/').filter(Boolean).pop();
+  if (!taskId) return respond(400, { error: 'taskId requis' });
+
+  try {
+    await ddb.send(new DeleteCommand({
+      TableName: TABLE_TASKS,
+      Key: { userId, taskId },
+      ConditionExpression: 'attribute_exists(taskId)',
+    }));
+  } catch (e) {
+    if (e.name === 'ConditionalCheckFailedException') return respond(404, { error: 'Tâche introuvable' });
+    throw e;
+  }
+
+  const timezone = await getUserTimezone(userId);
+  for (const dayOffset of [0, 1]) {
+    await removeFromSignaux(userId, getLocalDateString(timezone, dayOffset), taskId).catch(e => {
+      console.error('removeFromSignaux error:', e);
+    });
+  }
+  await touchTasksUpdatedAt(userId);
+
+  return respond(200, { success: true, taskId });
 }
 
 // A completed task must disappear from "Priorités du jour" right away —
@@ -173,8 +217,10 @@ async function handlePatchTask(event, userId) {
 // the next nightly pilotage-soir run.
 async function removeFromTodaySignaux(userId, taskId) {
   const timezone = await getUserTimezone(userId);
-  const today    = getLocalDateString(timezone);
+  return removeFromSignaux(userId, getLocalDateString(timezone), taskId);
+}
 
+async function removeFromSignaux(userId, today, taskId) {
   const res = await ddb.send(new GetCommand({
     TableName: TABLE_SIGNAUX,
     Key: { userId, date: today },
@@ -220,7 +266,7 @@ async function handleGetPrioritiesToday(userId) {
 async function handleRecalculate(userId) {
   // Invoke the pilotage-soir Lambda synchronously for this user, targeting
   // today (dayOffset: 0) rather than its default "tomorrow" target.
-  const payload = JSON.stringify({ userId, dayOffset: 0 });
+  const payload = JSON.stringify({ userId, dayOffset: 0, source: 'manuel' });
 
   const res = await lambda.send(new InvokeCommand({
     FunctionName:   SOIR_LAMBDA_NAME,
@@ -238,7 +284,7 @@ async function handleRecalculate(userId) {
 
   // pilotage-soir already persisted the item under { userId, date: result.date }
   // (today, since we passed dayOffset: 0) — just flag it as manually recalculated.
-  if (result.date) {
+  if (result.date && !result.empty) {
     await ddb.send(new UpdateCommand({
       TableName: TABLE_SIGNAUX,
       Key: { userId, date: result.date },
@@ -252,6 +298,12 @@ async function handleRecalculate(userId) {
 
 // ─── POST /push/register ──────────────────────────────────────────────────────
 
+const MAX_PUSH_TOKENS = 5;
+const PUSH_PLATFORMS  = new Set(['ios', 'android']);
+
+// pushTokens : { [expoPushToken]: { platform, updatedAt } }, un jeton par
+// appareil (iPhone + Android). expoPushToken reste écrit (dernier appareil)
+// pour les Lambdas et les versions de l'app antérieures à la 1.3.
 async function handlePushRegister(event, userId) {
   let body = {};
   try {
@@ -260,22 +312,37 @@ async function handlePushRegister(event, userId) {
     return respond(400, { error: 'Corps JSON invalide' });
   }
 
-  const { expoPushToken, timezone } = body;
-  if (!expoPushToken) return respond(400, { error: 'expoPushToken requis' });
+  const { expoPushToken, timezone, platform } = body;
+  if (!expoPushToken || typeof expoPushToken !== 'string') return respond(400, { error: 'expoPushToken requis' });
 
-  const updateExpr   = ['SET expoPushToken = :pt'];
-  const exprNames    = {};
-  const exprValues   = { ':pt': expoPushToken };
+  const user = await getUserItem(userId);
+  // Un JWT encore valide après suppression du compte ne doit pas recréer une
+  // ligne utilisateur fantôme.
+  if (!user) return respond(404, { error: 'Utilisateur introuvable' });
 
+  const tokens = { ...(user.pushTokens || {}) };
+  if (user.expoPushToken && !tokens[user.expoPushToken]) {
+    tokens[user.expoPushToken] = { platform: 'unknown', updatedAt: '1970-01-01T00:00:00.000Z' };
+  }
+  tokens[expoPushToken] = {
+    platform:  PUSH_PLATFORMS.has(platform) ? platform : 'unknown',
+    updatedAt: new Date().toISOString(),
+  };
+  const kept = Object.fromEntries(
+    Object.entries(tokens)
+      .sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt))
+      .slice(0, MAX_PUSH_TOKENS)
+  );
+
+  const updateExpr = ['SET expoPushToken = :pt', 'pushTokens = :tokens'];
+  const exprNames  = { '#uid': 'userId' };
+  const exprValues = { ':pt': expoPushToken, ':tokens': kept };
   if (timezone) {
     updateExpr.push('#tz = :tz');
     exprNames['#tz'] = 'timezone';
     exprValues[':tz'] = timezone;
   }
 
-  // attribute_exists : un JWT encore valide après suppression du compte ne
-  // doit pas recréer une ligne utilisateur fantôme.
-  exprNames['#uid'] = 'userId';
   try {
     await ddb.send(new UpdateCommand({
       TableName: TABLE_USERS,
@@ -296,15 +363,54 @@ async function handlePushRegister(event, userId) {
 }
 
 // ─── POST /push/unregister ────────────────────────────────────────────────────
-// Appelée à la déconnexion : le téléphone ne doit plus recevoir de rappels.
+// Appelée à la déconnexion : ce téléphone ne doit plus recevoir de rappels.
+// Body { expoPushToken } : retire ce seul appareil. Sans jeton (app < 1.3) :
+// retire tous les appareils, comme avant.
 
-async function handlePushUnregister(userId) {
+async function handlePushUnregister(event, userId) {
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    body = {};
+  }
+  const token = typeof body.expoPushToken === 'string' ? body.expoPushToken : null;
+
+  if (!token) {
+    try {
+      await ddb.send(new UpdateCommand({
+        TableName: TABLE_USERS,
+        Key: { userId },
+        UpdateExpression: 'REMOVE expoPushToken, pushTokens',
+        ConditionExpression: 'attribute_exists(userId)',
+      }));
+    } catch (e) {
+      if (e.name !== 'ConditionalCheckFailedException') throw e;
+    }
+    return respond(200, { success: true });
+  }
+
+  const user = await getUserItem(userId);
+  if (!user) return respond(200, { success: true });
+
+  const tokens = { ...(user.pushTokens || {}) };
+  delete tokens[token];
+  const remaining = Object.entries(tokens).sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt));
+  const nextMain  = user.expoPushToken === token ? (remaining[0]?.[0] ?? null) : user.expoPushToken;
+
+  const set = ['pushTokens = :tokens'];
+  const values = { ':tokens': tokens };
+  let remove = '';
+  if (nextMain) { set.push('expoPushToken = :pt'); values[':pt'] = nextMain; }
+  else remove = ' REMOVE expoPushToken';
+
   try {
     await ddb.send(new UpdateCommand({
       TableName: TABLE_USERS,
       Key: { userId },
-      UpdateExpression: 'REMOVE expoPushToken',
+      UpdateExpression: `SET ${set.join(', ')}${remove}`,
       ConditionExpression: 'attribute_exists(userId)',
+      ExpressionAttributeValues: values,
     }));
   } catch (e) {
     if (e.name !== 'ConditionalCheckFailedException') throw e;
@@ -542,6 +648,140 @@ async function handleConfirmPriorities(event, userId) {
   }
 
   return respond(200, { success: true, date, totalSignaux, completes });
+}
+
+// ─── Rituel de fin de journée ─────────────────────────────────────────────────
+// Entre minuit et RITUEL_BASCULE_HEURE, le rituel porte encore sur la veille :
+// le bilan montre la veille et « demain » est le jour civil en cours.
+
+const RITUEL_BASCULE_HEURE = 4;
+
+function getLocalHour(timezone, now = new Date()) {
+  try {
+    const h = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', hour12: false }).format(now);
+    return Number(h) % 24;
+  } catch {
+    return now.getUTCHours();
+  }
+}
+
+function rituelDays(timezone) {
+  const apresMinuit = getLocalHour(timezone) < RITUEL_BASCULE_HEURE;
+  return {
+    bilanDate:   getLocalDateString(timezone, apresMinuit ? -1 : 0),
+    demainOffset: apresMinuit ? 0 : 1,
+  };
+}
+
+function localDateOf(iso, timezone) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+async function getAllTasks(userId) {
+  const items = [];
+  let ExclusiveStartKey;
+  do {
+    const res = await ddb.send(new QueryCommand({
+      TableName: TABLE_TASKS,
+      KeyConditionExpression: 'userId = :uid',
+      ExpressionAttributeValues: { ':uid': userId },
+      ExclusiveStartKey,
+    }));
+    items.push(...(res.Items || []));
+    ExclusiveStartKey = res.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+  return items;
+}
+
+function bilanTask(t) {
+  return {
+    taskId:    t.taskId,
+    content:   t.content,
+    statut:    t.statut,
+    category:  t.category || null,
+    profilLie: t.profilLie || null,
+  };
+}
+
+// GET /rituel/bilan — étape 1 : priorités du jour (y compris celles déjà
+// terminées), autres tâches du jour en cours, tâches terminées aujourd'hui.
+async function handleGetRituelBilan(userId) {
+  const timezone      = await getUserTimezone(userId);
+  const { bilanDate } = rituelDays(timezone);
+
+  const [sigRes, tasks] = await Promise.all([
+    ddb.send(new GetCommand({ TableName: TABLE_SIGNAUX, Key: { userId, date: bilanDate } })),
+    getAllTasks(userId),
+  ]);
+  const item     = sigRes.Item || null;
+  const byId     = new Map(tasks.map(t => [t.taskId, t]));
+  const initiaux = item ? (item.signauxInitiaux || item.signaux || []) : [];
+
+  const priorites = [];
+  const seen = new Set();
+  for (const s of initiaux) {
+    const t = byId.get(s.taskId);
+    if (!t || seen.has(t.taskId)) continue; // tâche supprimée depuis
+    seen.add(t.taskId);
+    priorites.push({ ...bilanTask(t), signal: s.signal || 'opportunite' });
+  }
+
+  const autres = [];
+  for (const t of tasks) {
+    if (seen.has(t.taskId)) continue;
+    const termineeCeJour = t.statut === 'complete' && localDateOf(t.dateCompletion, timezone) === bilanDate;
+    const enCoursDuJour  = t.statut === 'en_cours' && (
+      (typeof t.deadline === 'string' && t.deadline.slice(0, 10) === bilanDate) ||
+      localDateOf(t.createdAt, timezone) === bilanDate
+    );
+    if (termineeCeJour || enCoursDuJour) autres.push(bilanTask(t));
+  }
+  autres.sort((a, b) => (byId.get(a.taskId).createdAt || '').localeCompare(byId.get(b.taskId).createdAt || ''));
+
+  return respond(200, { date: bilanDate, hasSignaux: !!item && initiaux.length > 0, priorites, autres });
+}
+
+// POST /rituel/demain — étape 3 : recalcule les priorités du lendemain en
+// intégrant les tâches capturées pendant le rituel.
+async function handleRituelDemain(userId) {
+  const timezone         = await getUserTimezone(userId);
+  const { demainOffset } = rituelDays(timezone);
+
+  const res = await lambda.send(new InvokeCommand({
+    FunctionName:   SOIR_LAMBDA_NAME,
+    InvocationType: 'RequestResponse',
+    Payload:        Buffer.from(JSON.stringify({ userId, dayOffset: demainOffset, source: 'rituel' })),
+  }));
+
+  let result;
+  try { result = JSON.parse(Buffer.from(res.Payload).toString()); } catch { result = {}; }
+  if (res.FunctionError) {
+    console.error('rituel/demain pilotage-soir error:', result);
+    return respond(500, { error: 'Erreur lors du recalcul' });
+  }
+
+  return respond(200, {
+    date:    result.date || getLocalDateString(timezone, demainOffset),
+    signaux: result.signaux || [],
+  });
+}
+
+// GET /priorities/tomorrow — lecture seule (repli de l'étape 3).
+async function handleGetPrioritiesTomorrow(userId) {
+  const timezone         = await getUserTimezone(userId);
+  const { demainOffset } = rituelDays(timezone);
+  const date             = getLocalDateString(timezone, demainOffset);
+
+  const res = await ddb.send(new GetCommand({ TableName: TABLE_SIGNAUX, Key: { userId, date } }));
+  if (!res.Item) return respond(200, { date, signaux: [], empty: true });
+  return respond(200, { date, signaux: res.Item.signaux || [], genereA: res.Item.createdAt, source: res.Item.source || null });
 }
 
 // ─── Profils ──────────────────────────────────────────────────────────────────
@@ -1031,7 +1271,17 @@ async function handleSubscriptionSync(userId) {
 // Événements analytiques émis par l'app (les achats viennent du webhook).
 // Une ligne JSON par événement dans CloudWatch, filtrable par type = "analytics".
 
-const CLIENT_EVENTS = new Set(['paywall_viewed', 'restore']);
+const CLIENT_EVENTS = new Set([
+  'paywall_viewed', 'restore',
+  'ritual_opened', 'ritual_step_completed', 'ritual_skipped', 'ritual_completed',
+  'tasks_captured_count', 'tasks_completed_count',
+]);
+const RITUAL_SOURCES = new Set(['notification', 'sms', 'bouton']);
+const COUNT_PROPS    = ['count', 'tasks_captured_count', 'tasks_completed_count'];
+
+function intBetween(v, min, max) {
+  return Number.isInteger(v) && v >= min && v <= max;
+}
 
 async function handleEvent(event, userId) {
   let body = {};
@@ -1047,6 +1297,15 @@ async function handleEvent(event, userId) {
   if (typeof props.source === 'string')   clean.source   = props.source.slice(0, 32);
   if (typeof props.platform === 'string') clean.platform = props.platform.slice(0, 16);
   if (typeof props.found === 'boolean')   clean.found    = props.found;
+  if (body.event === 'ritual_opened' && !RITUAL_SOURCES.has(clean.source)) {
+    return respond(400, { error: 'source inconnue' });
+  }
+  if (intBetween(props.step, 1, 3)) clean.step = props.step;
+  if ((body.event === 'ritual_step_completed' || body.event === 'ritual_skipped') && !clean.step) {
+    return respond(400, { error: 'step (1 à 3) requis' });
+  }
+  for (const k of COUNT_PROPS) if (intBetween(props[k], 0, 100)) clean[k] = props[k];
+  if (intBetween(props.duree_s, 0, 3600)) clean.duree_s = props.duree_s;
 
   console.log(JSON.stringify({ type: 'analytics', event: body.event, userId, ts: new Date().toISOString(), origin: 'app', ...clean }));
   return respond(200, { success: true });
@@ -1068,10 +1327,14 @@ exports.handler = async (event) => {
 
   if (method === 'GET'  && path.endsWith('/tasks'))                  return handleGetTasks(event, userId);
   if (method === 'PATCH' && path.match(/\/tasks\/[^/]+$/))           return handlePatchTask(event, userId);
+  if (method === 'DELETE' && path.match(/\/tasks\/[^/]+$/))          return handleDeleteTask(event, userId);
   if (method === 'GET'  && path.endsWith('/priorities/today'))       return handleGetPrioritiesToday(userId);
+  if (method === 'GET'  && path.endsWith('/priorities/tomorrow'))    return handleGetPrioritiesTomorrow(userId);
+  if (method === 'GET'  && path.endsWith('/rituel/bilan'))           return (await requirePremium(userId)) || handleGetRituelBilan(userId);
+  if (method === 'POST' && path.endsWith('/rituel/demain'))          return (await requirePremium(userId)) || handleRituelDemain(userId);
   if (method === 'POST' && path.endsWith('/priorities/recalculate')) return (await requirePremium(userId)) || handleRecalculate(userId);
   if (method === 'POST' && path.endsWith('/push/register'))          return handlePushRegister(event, userId);
-  if (method === 'POST' && path.endsWith('/push/unregister'))        return handlePushUnregister(userId);
+  if (method === 'POST' && path.endsWith('/push/unregister'))        return handlePushUnregister(event, userId);
   if (method === 'DELETE' && path.endsWith('/users/me'))             return handleDeleteMe(userId);
   if (method === 'GET'  && path.endsWith('/profils'))                return handleGetProfils(userId);
   if (method === 'POST' && path.endsWith('/profils'))                return handleCreateProfils(event, userId);

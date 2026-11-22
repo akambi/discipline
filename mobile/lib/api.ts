@@ -79,14 +79,34 @@ export async function verifyMagicLink(token: string) {
 
 // ─── Capture ──────────────────────────────────────────────────────────────────
 
-export async function captureTask(content: string) {
+/** Erreur HTTP renvoyée par le serveur (≠ échec réseau, qui lève un TypeError). */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); this.name = 'ApiError'; }
+}
+
+export interface CaptureResult {
+  success: boolean; taskId: string; category: string; profilLie: string | null; nonNegociableLie: string | null;
+}
+
+/**
+ * clientTaskId (uuid v4) rend l'envoi idempotent : un renvoi depuis la file
+ * hors ligne du rituel ne crée jamais de doublon.
+ */
+export async function captureTask(content: string, opts: { clientTaskId?: string; source?: 'capture' | 'rituel' } = {}) {
   const res = await apiFetch('/tasks/capture', {
     method: 'POST',
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, ...opts }),
   }, CAPTURE_BASE);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur capture');
-  return data as { success: boolean; taskId: string; category: string; profilLie: string | null; nonNegociableLie: string | null };
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error ?? 'Erreur capture', res.status);
+  return data as CaptureResult;
+}
+
+export async function deleteTask(taskId: string) {
+  const res  = await apiFetch(`/tasks/${taskId}`, { method: 'DELETE' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && res.status !== 404) throw new ApiError(data.error ?? 'Erreur suppression', res.status);
+  return { success: true };
 }
 
 // ─── Tasks ────────────────────────────────────────────────────────────────────
@@ -151,6 +171,39 @@ export async function fetchPrioritiesToday() {
   return data as { date: string; signaux: Signal[]; empty?: boolean; recalculeManuel?: boolean };
 }
 
+export async function fetchPrioritiesTomorrow() {
+  const res  = await apiFetch('/priorities/tomorrow');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur priorités');
+  return data as { date: string; signaux: Signal[]; empty?: boolean };
+}
+
+// ─── Rituel de fin de journée ─────────────────────────────────────────────────
+
+export interface BilanTask {
+  taskId: string;
+  content: string;
+  statut: 'en_cours' | 'complete';
+  category: string | null;
+  profilLie: string | null;
+  signal?: Signal['signal'];
+}
+
+export async function fetchRituelBilan() {
+  const res  = await apiFetch('/rituel/bilan');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement du bilan');
+  return data as { date: string; hasSignaux: boolean; priorites: BilanTask[]; autres: BilanTask[] };
+}
+
+/** Recalcule les priorités de demain. `signal` permet d'abandonner après 15 s. */
+export async function computeRituelDemain(signal?: AbortSignal) {
+  const res  = await apiFetch('/rituel/demain', { method: 'POST', signal });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur recalcul');
+  return data as { date: string; signaux: Signal[] };
+}
+
 export async function recalculatePriorities() {
   const res  = await apiFetch('/priorities/recalculate', { method: 'POST' });
   const data = await res.json();
@@ -160,18 +213,22 @@ export async function recalculatePriorities() {
 
 // ─── Push ─────────────────────────────────────────────────────────────────────
 
-export async function registerPushToken(expoPushToken: string, timezone: string) {
+export async function registerPushToken(expoPushToken: string, timezone: string, platform: string) {
   const res = await apiFetch('/push/register', {
     method: 'POST',
-    body:   JSON.stringify({ expoPushToken, timezone }),
+    body:   JSON.stringify({ expoPushToken, timezone, platform }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Erreur enregistrement push');
   return data;
 }
 
-export async function unregisterPushToken() {
-  const res = await apiFetch('/push/unregister', { method: 'POST' });
+/** Sans jeton : retire tous les appareils (comportement antérieur à la 1.3). */
+export async function unregisterPushToken(expoPushToken?: string | null) {
+  const res = await apiFetch('/push/unregister', {
+    method: 'POST',
+    body:   JSON.stringify(expoPushToken ? { expoPushToken } : {}),
+  });
   if (!res.ok) throw new Error('Erreur désinscription push');
 }
 
@@ -194,10 +251,19 @@ export async function syncSubscription() {
   return data as { premium: ServerPremium };
 }
 
-export type ClientEvent = 'paywall_viewed' | 'restore';
+export type ClientEvent =
+  | 'paywall_viewed' | 'restore'
+  | 'ritual_opened' | 'ritual_step_completed' | 'ritual_skipped' | 'ritual_completed'
+  | 'tasks_captured_count' | 'tasks_completed_count';
+
+export interface EventProps {
+  source?: string; found?: boolean; platform?: string;
+  step?: 1 | 2 | 3; count?: number;
+  tasks_captured_count?: number; tasks_completed_count?: number; duree_s?: number;
+}
 
 /** Événement analytique (best-effort, n'échoue jamais). */
-export function logEvent(event: ClientEvent, props: { source?: string; found?: boolean; platform?: string } = {}) {
+export function logEvent(event: ClientEvent, props: EventProps = {}) {
   apiFetch('/events', { method: 'POST', body: JSON.stringify({ event, props }) }).catch(() => {});
 }
 

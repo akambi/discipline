@@ -1,7 +1,6 @@
 import { Tabs, router } from 'expo-router';
 import { useEffect } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import * as Notifications from 'expo-notifications';
 import { useAuth } from '../../lib/auth';
 import { usePremium } from '../../lib/premium';
 import { useProfilNames } from '../../lib/profils';
@@ -27,28 +26,8 @@ export default function TabsLayout() {
     if (!user) router.replace('/(auth)');
   }, [user]);
 
-  // Handle tap on push notification
-  useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener(response => {
-      const data = response.notification.request.content.data as any;
-      if (data?.screen === 'priorities')   router.push('/(tabs)/priorities');
-      if (data?.screen === 'tasks')        router.push('/(tabs)/tasks');
-      if (data?.screen === 'confirmation') router.push('/confirmation');
-      if (data?.screen === 'signal-checkin') {
-        router.push({
-          pathname: '/signal-checkin',
-          params: {
-            taskId:           data.taskId,
-            question:         data.question,
-            content:          data.content,
-            profilLie:        data.profilLie,
-            nonNegociableLie: data.nonNegociableLie,
-          },
-        });
-      }
-    });
-    return () => sub.remove();
-  }, []);
+  // Taps sur les notifications : lib/notificationRouting.ts (layout racine),
+  // pour ne pas perdre celui qui lance l'app fermée.
 
   return (
     <Tabs

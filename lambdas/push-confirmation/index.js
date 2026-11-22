@@ -7,9 +7,13 @@
  *
  * 1. Scheduled (EventBridge `rate(15 minutes)`, no HTTP context): for each
  *    user whose local time matches their personal heureNotifConfirmation
- *    setting (default 18:00), sends "as-tu fait tes 3 priorités du jour ?" —
- *    by SMS (via sms-sender-handler.js) if phoneNumber is set, otherwise by
- *    Expo push with an in-app deep link.
+ *    setting (default 18:00), sends the end-of-day reminder — by SMS (via
+ *    sms-sender-handler.js) if phoneNumber is set, otherwise by Expo push to
+ *    every registered device.
+ *    RITUEL_ENABLED=true (1.3+) : « Ton rituel de fin de journée », ouvre
+ *    l'écran /rituel (push data.screen, ou lien universel dans le SMS), envoyé
+ *    même sans priorité du jour. Sinon : ancienne confirmation (« as-tu fait
+ *    tes 3 priorités ? », lien /confirm?token=…), pour les apps < 1.3.
  *
  * 2. HTTP (Lambda Function URL, e.g. behind pilotage.akambi.com/confirm):
  *    GET  /confirm?token=xxx  -> serves a small HTML page with the day's
@@ -26,12 +30,22 @@ const { DynamoDBDocumentClient, ScanCommand, GetCommand, PutCommand, UpdateComma
 const { sendExpoPush }                                                = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
 const { envoyerSMS }                                                  = require('./sms-sender-handler');
+const { messagesFor, handleTickets, tokensOf }                        = require('./push-tokens');
 
 const REGION              = process.env.DYNAMODB_REGION    || 'us-east-1';
 const TABLE_USERS         = process.env.TABLE_USERS        || 'discipline_users';
 const TABLE_SIGNAUX       = process.env.TABLE_SIGNAUX       || 'discipline_signaux_soir';
 const TABLE_CONFIRM_TOKENS = process.env.TABLE_CONFIRM_TOKENS || 'discipline_confirm_tokens';
 const CONFIRM_BASE_URL    = process.env.CONFIRM_BASE_URL   || 'https://pilotage.akambi.com/confirm';
+const RITUEL_URL          = process.env.RITUEL_URL         || 'https://pilotage.akambi.com/rituel';
+
+const RITUEL_TITLE    = 'Ton rituel de fin de journée';
+const RITUEL_BODY     = '2 minutes pour faire le bilan et vider ta tête.';
+const RITUEL_SMS      = `${RITUEL_TITLE} : ${RITUEL_BODY.charAt(0).toLowerCase()}${RITUEL_BODY.slice(1)} ${RITUEL_URL}?src=sms`;
+
+function rituelEnabled() {
+  return process.env.RITUEL_ENABLED === 'true';
+}
 
 const DEFAULT_HEURE_NOTIF_CONFIRMATION = '18:00';
 const WINDOW_TOLERANCE_MINUTES         = 7; // matches half of the rate(15 minutes) EventBridge cadence
@@ -116,39 +130,21 @@ async function handleScheduled() {
     const localDate = getLocalDateString(tz);
     if (user.confirmationPushDate === localDate) continue; // already sent today
 
-    const sigRes = await ddb.send(new GetCommand({
-      TableName: TABLE_SIGNAUX,
-      Key: { userId: user.userId, date: localDate },
-    }));
-    const signaux = sigRes.Item?.signaux || [];
-    if (signaux.length === 0) continue; // nothing to confirm
-
-    const token = crypto.randomBytes(16).toString('hex');
-    const ttl   = Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS;
-    await ddb.send(new PutCommand({
-      TableName: TABLE_CONFIRM_TOKENS,
-      Item: { token, userId: user.userId, date: localDate, ttl },
-    }));
-
-    if (user.phoneNumber) {
-      const url = `${CONFIRM_BASE_URL}?token=${token}`;
-      const message = `As-tu complété tes 3 priorités aujourd'hui ? Confirme ici : ${url}`;
-      try {
-        await envoyerSMS(user.phoneNumber, message);
-        smsSent++;
-      } catch (e) {
-        console.error(`Erreur envoi SMS confirmation pour ${user.userId}:`, e);
-        continue;
-      }
-    } else if (user.expoPushToken) {
-      pushMessages.push({
-        to:    user.expoPushToken,
-        title: 'As-tu fait tes 3 priorités ?',
-        body:  'Confirme ta journée en un tap.',
-        data:  { screen: 'confirmation', token },
-      });
+    let channel;
+    if (rituelEnabled()) {
+      channel = await sendRituel(user, pushMessages);
     } else {
-      continue;
+      channel = await sendConfirmation(user, localDate, pushMessages);
+    }
+    if (!channel) continue;
+    if (channel === 'sms') smsSent++;
+
+    if (rituelEnabled()) {
+      console.log(JSON.stringify({
+        type: 'analytics', event: 'ritual_notification_sent', userId: user.userId,
+        ts: new Date().toISOString(), origin: 'server', channel, heure: heureNotifConfirmation,
+        ...(channel === 'push' ? { platforms: [...new Set(tokensOf(user).map(t => t.platform))] } : {}),
+      }));
     }
 
     await ddb.send(new UpdateCommand({
@@ -162,10 +158,70 @@ async function handleScheduled() {
   if (pushMessages.length > 0) {
     const results = await sendExpoPush(pushMessages);
     console.log(`Sent ${pushMessages.length} confirmation push(es)`, results);
+    await handleTickets(ddb, TABLE_USERS, 'discipline-push-confirmation', pushMessages, results);
   }
   console.log(`Sent ${smsSent} confirmation SMS`);
 
   return { sentPush: pushMessages.length, sentSms: smsSent };
+}
+
+// Rituel (1.3+) : envoyé même sans priorité du jour (le rituel sert aussi à
+// capturer et à préparer demain). Renvoie le canal utilisé, ou null.
+async function sendRituel(user, pushMessages) {
+  if (user.phoneNumber) {
+    try {
+      await envoyerSMS(user.phoneNumber, RITUEL_SMS);
+      return 'sms';
+    } catch (e) {
+      console.error(`Erreur envoi SMS rituel pour ${user.userId}:`, e);
+      return null;
+    }
+  }
+  const msgs = messagesFor(user, {
+    title: RITUEL_TITLE,
+    body:  RITUEL_BODY,
+    data:  { screen: 'rituel', source: 'notification' },
+  });
+  if (msgs.length === 0) return null;
+  pushMessages.push(...msgs);
+  return 'push';
+}
+
+// Ancienne confirmation (apps < 1.3), inchangée hormis le multi-appareils.
+async function sendConfirmation(user, localDate, pushMessages) {
+  const sigRes = await ddb.send(new GetCommand({
+    TableName: TABLE_SIGNAUX,
+    Key: { userId: user.userId, date: localDate },
+  }));
+  const signaux = sigRes.Item?.signaux || [];
+  if (signaux.length === 0) return null; // nothing to confirm
+
+  const token = crypto.randomBytes(16).toString('hex');
+  const ttl   = Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS;
+  await ddb.send(new PutCommand({
+    TableName: TABLE_CONFIRM_TOKENS,
+    Item: { token, userId: user.userId, date: localDate, ttl },
+  }));
+
+  if (user.phoneNumber) {
+    const url = `${CONFIRM_BASE_URL}?token=${token}`;
+    const message = `As-tu complété tes 3 priorités aujourd'hui ? Confirme ici : ${url}`;
+    try {
+      await envoyerSMS(user.phoneNumber, message);
+      return 'sms';
+    } catch (e) {
+      console.error(`Erreur envoi SMS confirmation pour ${user.userId}:`, e);
+      return null;
+    }
+  }
+  const msgs = messagesFor(user, {
+    title: 'As-tu fait tes 3 priorités ?',
+    body:  'Confirme ta journée en un tap.',
+    data:  { screen: 'confirmation', token },
+  });
+  if (msgs.length === 0) return null;
+  pushMessages.push(...msgs);
+  return 'push';
 }
 
 // ─── HTTP: page de confirmation + endpoint de soumission ────────────────────────

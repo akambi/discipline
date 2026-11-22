@@ -10,3 +10,13 @@ export function categoryLabel(category: string | null | undefined): string {
   if (!category) return '';
   return CATEGORY_LABELS[category] ?? category;
 }
+
+// `date` is a "YYYY-MM-DD" string with no time component. Parsing it with
+// `new Date(date)` treats it as UTC midnight, which JS then renders in the
+// device's local timezone — a day early in any negative-offset timezone
+// (e.g. Montreal). Building the Date from its parts uses the local
+// constructor instead, so the calendar day never shifts.
+export function formatLocalDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('fr-CA', { weekday: 'long', month: 'long', day: 'numeric' });
+}

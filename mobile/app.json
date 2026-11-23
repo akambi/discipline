@@ -90,7 +90,8 @@
             "enableShrinkResourcesInReleaseBuilds": true
           }
         }
-      ]
+      ],
+      "./plugins/withOptionalPortrait"
     ],
     "experiments": {
       "typedRoutes": true

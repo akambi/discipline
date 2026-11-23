@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "7115478835",
+    "project_id": "redsignal-dac56",
+    "storage_bucket": "redsignal-dac56.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:7115478835:android:8fcf3ba5977ecc31b89046",
+        "android_client_info": {
+          "package_name": "com.akambi.pilotage"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDt6hPFlbAFDigRVgrDowninRe8bEHrRMo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

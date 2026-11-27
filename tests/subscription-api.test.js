@@ -78,6 +78,32 @@ describe('GET /users/me', () => {
     const r = await call('GET', '/users/me');
     expect(r.body.premium).toMatchObject({ actif: true, source: 'complimentary', complimentary: true });
   });
+
+  test('accès offert par un code : libellé et date de fin exposés', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: { userId: 'u-1', complimentaryUntil: FUTURE, complimentaryLabel: 'Club' } });
+    const r = await call('GET', '/users/me');
+    expect(r.body.premium).toMatchObject({ actif: true, complimentary: true, complimentaryUntil: FUTURE, complimentaryLabel: 'Club' });
+  });
+
+  test('lastSeenAt : écrit une fois par jour', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: { userId: 'u-1' } });
+    await call('GET', '/users/me');
+    const upd = ddbMock.commandCalls(UpdateCommand).map(c => c.args[0].input);
+    expect(upd).toHaveLength(1);
+    expect(upd[0].UpdateExpression).toBe('SET lastSeenAt = :now');
+
+    ddbMock.resetHistory();
+    ddbMock.on(GetCommand).resolves({ Item: { userId: 'u-1', lastSeenAt: new Date().toISOString() } });
+    await call('GET', '/users/me');
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  test('lastSeenAt : un échec n\'empêche pas la réponse', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: { userId: 'u-1' } });
+    ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await call('GET', '/users/me')).status).toBe(200);
+  });
 });
 
 describe('POST /subscription/sync', () => {

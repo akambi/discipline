@@ -76,3 +76,40 @@ describe('statut dans Réglages', () => {
     expect(T.subscriptionStatusLabel(ent, compl).title).toBe(title);
   });
 });
+
+describe('statut dans Réglages — accès offert à durée limitée (v1.4.0)', () => {
+  const UNTIL = '2026-12-26T04:59:59.000Z'; // 25/12 23:59:59 à Montréal
+  const local = iso => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
+
+  test('accès offert par un partenaire', () => {
+    expect(T.subscriptionStatusLabel(null, { complimentary: true, complimentaryPermanent: false, complimentaryUntil: UNTIL, complimentaryLabel: 'Énergie Cardio Plateau' }))
+      .toEqual({ title: 'Accès offert par Énergie Cardio Plateau', detail: `Jusqu'au ${local(UNTIL)}.` });
+  });
+
+  test('sans libellé', () => {
+    expect(T.subscriptionStatusLabel(null, { complimentary: true, complimentaryUntil: UNTIL }).title).toBe('Accès offert');
+  });
+
+  test('permanent', () => {
+    expect(T.subscriptionStatusLabel(null, { complimentary: true, complimentaryPermanent: true, complimentaryUntil: null }).title).toBe('Accès offert (bêta)');
+  });
+
+  test('serveur antérieur (complimentary seul)', () => {
+    expect(T.subscriptionStatusLabel(null, { complimentary: true }).title).toBe('Accès offert (bêta)');
+  });
+
+  test('abonnement store prioritaire', () => {
+    const ent = { isActive: true, willRenew: true, periodType: 'NORMAL', expirationDate: UNTIL };
+    expect(T.subscriptionStatusLabel(ent, { complimentary: true, complimentaryUntil: UNTIL }).title).toBe('Actif');
+  });
+
+  test('accès offert terminé', () => {
+    expect(T.subscriptionStatusLabel(null, { complimentary: false, complimentaryExpiredAt: UNTIL }))
+      .toEqual({ title: 'Accès offert terminé', detail: `Depuis le ${local(UNTIL)}.` });
+  });
+
+  test('serveur absent', () => {
+    expect(T.subscriptionStatusLabel(null, null).title).toBe('Aucun abonnement');
+  });
+});
+

@@ -524,6 +524,27 @@ async function handleDeleteMe(userId) {
 
 // ─── GET /users/me ─────────────────────────────────────────────────────────────
 
+// Activité (stats des codes partenaires : « encore actifs », J7) : au plus une
+// écriture par jour (UTC). Un échec n'empêche jamais la réponse.
+async function touchLastSeen(user) {
+  const nowIso = new Date().toISOString();
+  const today  = nowIso.slice(0, 10);
+  if (typeof user.lastSeenAt === 'string' && user.lastSeenAt >= today) return;
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_USERS,
+      Key: { userId: user.userId },
+      UpdateExpression: 'SET lastSeenAt = :now',
+      ConditionExpression: 'attribute_exists(userId) AND (attribute_not_exists(lastSeenAt) OR lastSeenAt < :today)',
+      ExpressionAttributeValues: { ':now': nowIso, ':today': today },
+    }));
+  } catch (e) {
+    if (e.name !== 'ConditionalCheckFailedException') {
+      console.error(JSON.stringify({ type: 'last_seen_update_failed', userId: user.userId, error: e.message }));
+    }
+  }
+}
+
 async function handleGetMe(userId) {
   const res = await ddb.send(new GetCommand({
     TableName: TABLE_USERS,
@@ -533,6 +554,7 @@ async function handleGetMe(userId) {
   if (!res.Item) return respond(404, { error: 'Utilisateur introuvable' });
 
   const user = res.Item;
+  await touchLastSeen(user);
   return respond(200, {
     userId:                 user.userId,
     email:                  user.email,

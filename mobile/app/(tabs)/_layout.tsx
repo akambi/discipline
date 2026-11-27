@@ -5,21 +5,28 @@ import { useAuth } from '../../lib/auth';
 import { usePremium } from '../../lib/premium';
 import { useProfilNames } from '../../lib/profils';
 
+const EXPIRATION_PAYWALL_MS = 7 * 86400 * 1000;
+
 export default function TabsLayout() {
   const { user } = useAuth();
-  const { isPremium, ready, openPaywall, paywallShownThisLaunch, markPaywallShown } = usePremium();
+  const { isPremium, ready, server, openPaywall, paywallShownThisLaunch, markPaywallShown } = usePremium();
   const { loaded: profilsLoaded, count: profilCount } = useProfilNames();
 
   // Utilisateur non premium qui a déjà au moins une réalisation (y compris les
   // utilisateurs existants qui passent en 1.2) : paywall au plus une fois par
   // lancement. Sans réalisation, pas de paywall automatique (il viendra à la
   // création de la première, ou via un écran verrouillé).
+  // Fin récente d'un accès offert (codes partenaires) : paywall même sans
+  // réalisation, avec source = 'expiration'.
   useEffect(() => {
     if (!user || !ready || !profilsLoaded || isPremium) return;
-    if (paywallShownThisLaunch() || profilCount === 0) return;
+    if (paywallShownThisLaunch()) return;
+    const expiredAt = Date.parse(server?.complimentaryExpiredAt ?? '');
+    const recentExpiration = Number.isFinite(expiredAt) && Date.now() - expiredAt < EXPIRATION_PAYWALL_MS;
+    if (!recentExpiration && profilCount === 0) return;
     markPaywallShown();
-    openPaywall('launch');
-  }, [user, ready, profilsLoaded, isPremium, profilCount]);
+    openPaywall(recentExpiration ? 'expiration' : 'launch');
+  }, [user, ready, profilsLoaded, isPremium, profilCount, server?.complimentaryExpiredAt]);
 
   // Redirect to auth if not logged in
   useEffect(() => {

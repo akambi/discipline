@@ -9,10 +9,11 @@ import {
 } from './purchases';
 
 // Accès Premium côté app = entitlement RevenueCat « premium » actif
-// OU accès reconnu par le serveur (testeurs bêta `complimentary`, ou
-// abonnement déjà enregistré par le webhook / la sync).
+// OU accès reconnu par le serveur (accès offert permanent ou à durée limitée
+// — codes partenaires —, ou abonnement déjà enregistré par le webhook / la
+// sync). La règle n'est pas recalculée ici : le serveur fait foi (premium.js).
 
-export type PaywallSource = 'onboarding' | 'launch' | 'locked_feature' | 'settings';
+export type PaywallSource = 'onboarding' | 'launch' | 'locked_feature' | 'settings' | 'expiration';
 
 interface PremiumContextType {
   isPremium: boolean;

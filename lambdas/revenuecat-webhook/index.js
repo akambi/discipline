@@ -97,7 +97,7 @@ async function applyState(userId, ev, mapped) {
   // Condition atomique : l'utilisateur existe ET l'événement est plus récent
   // que le dernier appliqué (webhooks hors d'ordre / rejoués ignorés).
   try {
-    await ddb.send(new UpdateCommand({
+    const res = await ddb.send(new UpdateCommand({
       TableName: TABLE_USERS,
       Key: { userId },
       UpdateExpression: 'SET abonnement = :a',
@@ -105,12 +105,14 @@ async function applyState(userId, ev, mapped) {
         'attribute_exists(userId) AND (attribute_not_exists(abonnement.lastEventAt) OR abonnement.lastEventAt < :ts '
         + 'OR (abonnement.lastEventAt = :ts AND abonnement.lastEventId <> :id))',
       ExpressionAttributeValues: { ':a': abonnement, ':ts': ev.event_timestamp_ms, ':id': ev.id },
+      // Attribution des achats aux codes partenaires (acquisition.code).
+      ReturnValues: 'ALL_NEW',
     }));
-    return 'applied';
+    return { result: 'applied', user: res?.Attributes || null };
   } catch (e) {
     if (e.name !== 'ConditionalCheckFailedException') throw e;
     const cur = await ddb.send(new GetCommand({ TableName: TABLE_USERS, Key: { userId }, ProjectionExpression: 'userId' }));
-    return cur.Item ? 'stale' : 'unknown_user';
+    return { result: cur.Item ? 'stale' : 'unknown_user', user: null };
   }
 }
 
@@ -119,7 +121,7 @@ async function handleTransfer(ev) {
   // Le nouveau est mis à jour par la sync de son app (POST /subscription/sync).
   const from = (ev.transferred_from || []).filter(id => !isAnonymous(id));
   for (const userId of from) {
-    const r = await applyState(userId, { ...ev, expiration_at_ms: ev.event_timestamp_ms }, { status: 'expired', isTrial: false });
+    const { result: r } = await applyState(userId, { ...ev, expiration_at_ms: ev.event_timestamp_ms }, { status: 'expired', isTrial: false });
     log('revenuecat_transfer', { userId, result: r, to: (ev.transferred_to || []).filter(id => !isAnonymous(id)) });
   }
 }
@@ -166,7 +168,7 @@ exports.handler = async (event) => {
     return respond(200, { ok: true, ignored: 'anonymous_user' });
   }
 
-  const result = await applyState(userId, ev, mapped);
+  const { result, user } = await applyState(userId, ev, mapped);
   log('revenuecat_event', { ...base, userId, status: mapped.status, result });
 
   if (result === 'applied' && mapped.analytics) {
@@ -181,6 +183,7 @@ exports.handler = async (event) => {
       currency:    ev.currency ?? null,
       priceUsd:    ev.price ?? null,
       countryCode: ev.country_code ?? null,
+      acquisitionCode: user?.acquisition?.code ?? null,
       ...(mapped.extra || {}),
     });
   }

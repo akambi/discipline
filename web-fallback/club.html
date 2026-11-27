@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Active ton accès — RedSignal</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #1a1a2e;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 32px 20px;
+    }
+    .card { width: 100%; max-width: 420px; }
+    .center { text-align: center; }
+    .emoji { font-size: 56px; margin-bottom: 16px; }
+    h1 { font-size: 24px; font-weight: 700; margin: 0 0 12px; }
+    h2 { font-size: 17px; margin: 24px 0 8px; }
+    p { font-size: 16px; color: #aaa; line-height: 24px; margin: 0 0 24px; }
+    label.field { display: block; font-size: 14px; color: #ccc; margin: 0 0 6px; }
+    input[type=text], input[type=email] {
+      width: 100%;
+      background: #16213e;
+      border: 1px solid #2d2d4e;
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 17px;
+      color: #fff;
+      margin-bottom: 16px;
+    }
+    input:focus { outline: none; border-color: #6c63ff; }
+    #code { text-transform: uppercase; letter-spacing: 1px; }
+    .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #ccc; line-height: 20px; margin: 4px 0 20px; }
+    .consent input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; accent-color: #6c63ff; }
+    a { color: #8b85ff; }
+    .btn {
+      display: block;
+      width: 100%;
+      background: #6c63ff;
+      color: #fff;
+      font-size: 18px;
+      font-weight: 700;
+      padding: 18px;
+      border-radius: 12px;
+      border: none;
+      text-decoration: none;
+      text-align: center;
+      cursor: pointer;
+      margin-bottom: 16px;
+    }
+    .btn:disabled { opacity: 0.6; cursor: default; }
+    .error {
+      background: rgba(232, 64, 52, 0.12);
+      border: 1px solid #E84034;
+      color: #ffb4ae;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 15px;
+      line-height: 22px;
+      margin-bottom: 16px;
+    }
+    .suggest { font-size: 14px; color: #ccc; margin: -8px 0 16px; }
+    .suggest button { background: none; border: none; color: #8b85ff; font-size: 14px; padding: 0; cursor: pointer; text-decoration: underline; }
+    .steps { background: #16213e; border: 1px solid #2d2d4e; border-radius: 12px; padding: 14px 16px 6px; margin-bottom: 12px; }
+    .steps ol { margin: 0; padding-left: 20px; color: #ccc; font-size: 15px; line-height: 22px; }
+    .steps li { margin-bottom: 10px; }
+    .hint { font-size: 13px; color: #777; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <!-- Formulaire -->
+    <section id="formView">
+      <div class="center">
+        <div class="emoji">🎟️</div>
+        <h1>Active ton accès RedSignal</h1>
+        <p>Ton club t'offre un accès à RedSignal Premium. Entre ton code et ton adresse email.</p>
+      </div>
+
+      <form id="form" novalidate>
+        <label class="field" for="code">Code</label>
+        <input type="text" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required>
+
+        <label class="field" for="email">Adresse email</label>
+        <input type="email" id="email" name="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
+        <div class="suggest" id="suggest" hidden>Tu voulais dire <button type="button" id="suggestBtn"></button> ?</div>
+
+        <label class="consent">
+          <input type="checkbox" id="consent">
+          <span>J'accepte la <a href="/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a> : mon adresse sert à créer mon compte et à m'envoyer les instructions d'installation.</span>
+        </label>
+
+        <div class="error" id="error" role="alert" aria-live="assertive" hidden></div>
+
+        <button type="submit" class="btn" id="submit">Activer mon accès</button>
+      </form>
+    </section>
+
+    <!-- Succès -->
+    <section id="successView" hidden>
+      <div class="center">
+        <div class="emoji">✅</div>
+        <h1>C'est activé !</h1>
+        <p id="successText" aria-live="polite"></p>
+      </div>
+      <div id="install">
+        <div id="iosBlock">
+          <h2>Sur iPhone</h2>
+          <div class="steps"><ol id="iosSteps"></ol></div>
+        </div>
+        <div id="androidBlock">
+          <h2>Sur Android</h2>
+          <div class="steps"><ol id="androidSteps"></ol></div>
+        </div>
+        <p class="hint" id="loginHint"></p>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Endpoint public de discipline-auth (Function URL) : POST /access-codes/redeem.
+    var REDEEM_URL = 'https://vnptgcemoafkflkdu67gtgoysu0paomv.lambda-url.us-east-1.on.aws/access-codes/redeem';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var codeInput = $('code'), emailInput = $('email');
+
+    // Code prérempli depuis ?code= (QR code de l'affiche), modifiable.
+    var params = new URLSearchParams(location.search);
+    if (params.get('code')) codeInput.value = params.get('code').toUpperCase().replace(/\s+/g, '');
+    (codeInput.value ? emailInput : codeInput).focus();
+
+    codeInput.addEventListener('input', function () {
+      var pos = codeInput.selectionStart;
+      codeInput.value = codeInput.value.toUpperCase();
+      codeInput.setSelectionRange(pos, pos);
+    });
+
+    // ─── Fautes de frappe dans l'email (même logique que mobile/lib/emailTypo.ts) ───
+    var TLD_FIXES = { con: 'com', cmo: 'com', ocm: 'com', cpm: 'com', vom: 'com', xom: 'com', comm: 'com', coom: 'com', cm: 'com', om: 'com',
+      frr: 'fr', fe: 'fr', ft: 'fr', caa: 'ca', cq: 'ca', nett: 'net', ner: 'net', orgg: 'org', ogr: 'org' };
+    var KNOWN_DOMAINS = ['gmail.com', 'googlemail.com', 'hotmail.com', 'hotmail.fr', 'hotmail.ca', 'outlook.com', 'outlook.fr',
+      'live.com', 'live.fr', 'live.ca', 'msn.com', 'yahoo.com', 'yahoo.fr', 'yahoo.ca', 'icloud.com', 'me.com', 'mac.com',
+      'protonmail.com', 'proton.me', 'orange.fr', 'wanadoo.fr', 'free.fr', 'sfr.fr', 'laposte.net', 'bbox.fr',
+      'videotron.ca', 'sympatico.ca', 'bell.net', 'rogers.com'];
+    function levenshtein(a, b) {
+      var prev = []; for (var j = 0; j <= b.length; j++) prev[j] = j;
+      for (var i = 1; i <= a.length; i++) {
+        var diag = prev[0]; prev[0] = i;
+        for (j = 1; j <= b.length; j++) {
+          var tmp = prev[j];
+          prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+          diag = tmp;
+        }
+      }
+      return prev[b.length];
+    }
+    function suggestEmailFix(raw) {
+      var email = raw.trim().toLowerCase(), at = email.lastIndexOf('@');
+      if (at <= 0 || at === email.length - 1) return null;
+      var local = email.slice(0, at), domain = email.slice(at + 1).replace(/\.+$/, '');
+      if (KNOWN_DOMAINS.indexOf(domain) >= 0) return null;
+      var dot = domain.lastIndexOf('.');
+      if (dot > 0 && TLD_FIXES[domain.slice(dot + 1)]) domain = domain.slice(0, dot) + '.' + TLD_FIXES[domain.slice(dot + 1)];
+      if (KNOWN_DOMAINS.indexOf(domain) < 0) {
+        var best = null, bestDist = Infinity;
+        KNOWN_DOMAINS.forEach(function (known) {
+          if (known.length < 8) return;
+          var d = levenshtein(domain, known), max = known.length >= 9 ? 2 : 1;
+          if (d > 0 && d <= max && d < bestDist) { best = known; bestDist = d; }
+        });
+        if (best) domain = best;
+      }
+      var fixed = local + '@' + domain;
+      return fixed !== email ? fixed : null;
+    }
+    emailInput.addEventListener('blur', function () {
+      var fix = suggestEmailFix(emailInput.value);
+      $('suggest').hidden = !fix;
+      if (fix) $('suggestBtn').textContent = fix;
+    });
+    $('suggestBtn').addEventListener('click', function () {
+      emailInput.value = $('suggestBtn').textContent;
+      $('suggest').hidden = true;
+    });
+
+    // ─── Envoi ───
+    function showError(msg) {
+      $('error').textContent = msg;
+      $('error').hidden = false;
+    }
+
+    function fillSteps(listId, steps) {
+      var ol = $(listId);
+      ol.textContent = '';
+      steps.forEach(function (s) {
+        if (!s.url) return;
+        var li = document.createElement('li'), a = document.createElement('a');
+        a.href = s.url; a.textContent = s.text; a.rel = 'noopener';
+        li.appendChild(a);
+        ol.appendChild(li);
+      });
+    }
+
+    function showSuccess(data, email) {
+      $('successText').textContent = data.emailSent === false
+        ? 'Ton accès RedSignal Premium est activé jusqu\'au ' + data.untilLabel + '. L\'email d\'instructions n\'a pas pu partir : installe l\'app avec les liens ci-dessous.'
+        : 'Ton accès RedSignal Premium est activé jusqu\'au ' + data.untilLabel + '. Vérifie tes emails pour installer l\'app.';
+      var links = data.install || {}, ios = links.ios || {}, android = links.android || {};
+      fillSteps('iosSteps', ios.mode === 'store' && ios.store
+        ? [{ text: 'Installer RedSignal depuis l\'App Store', url: ios.store }]
+        : [{ text: 'Installer TestFlight', url: ios.testflightApp }, { text: 'Rejoindre le test RedSignal', url: ios.join }]);
+      fillSteps('androidSteps', android.mode === 'store' && android.store
+        ? [{ text: 'Installer RedSignal depuis Google Play', url: android.store }]
+        : [{ text: 'Rejoindre le groupe des testeurs', url: android.group }, { text: 'Accepter le test', url: android.optIn },
+           { text: 'Installer RedSignal depuis Google Play', url: android.store }]);
+      var ua = navigator.userAgent;
+      if (/iPhone|iPad|iPod/.test(ua)) $('androidBlock').hidden = true;
+      else if (/Android/.test(ua)) $('iosBlock').hidden = true;
+      $('loginHint').textContent = 'Dans l\'app, connecte-toi avec cette adresse email : ' + email + '.';
+      $('formView').hidden = true;
+      $('successView').hidden = false;
+      window.scrollTo(0, 0);
+    }
+
+    $('form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      $('error').hidden = true;
+      var code = codeInput.value.toUpperCase().replace(/\s+/g, '');
+      var email = emailInput.value.trim().toLowerCase();
+      if (!code) { showError('Entre le code donné par ton club.'); codeInput.focus(); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showError('Adresse email invalide.'); emailInput.focus(); return; }
+      if (!$('consent').checked) { showError('Accepte la politique de confidentialité pour continuer.'); return; }
+
+      var btn = $('submit');
+      btn.disabled = true;
+      btn.textContent = 'Activation…';
+      fetch(REDEEM_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: code, email: email, consent: true }),
+      })
+        .then(function (res) { return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, data: data }; }); })
+        .then(function (r) {
+          if (r.ok && r.data.success) showSuccess(r.data, email);
+          else showError(r.data.error || 'Une erreur est survenue. Réessaie dans quelques minutes.');
+        })
+        .catch(function () { showError('Connexion impossible. Vérifie ton réseau et réessaie.'); })
+        .then(function () { btn.disabled = false; btn.textContent = 'Activer mon accès'; });
+    });
+  </script>
+</body>
+</html>

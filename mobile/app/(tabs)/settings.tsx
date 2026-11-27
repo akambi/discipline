@@ -35,7 +35,7 @@ export default function SettingsScreen() {
   const { isPremium, customerInfo, server, setCustomerInfo, setServer, openPaywall, refresh: refreshPremium } = usePremium();
   const [restoring, setRestoring] = useState(false);
   const entitlement = premiumEntitlement(customerInfo);
-  const subStatus   = subscriptionStatusLabel(entitlement, server?.complimentary === true);
+  const subStatus   = subscriptionStatusLabel(entitlement, server);
   // Abonnement store qui se renouvelle : la suppression du compte ne l'annule pas.
   const storeSubscriptionRenews = !!entitlement?.isActive && entitlement.willRenew;
   const [profils,       setProfils]       = useState<Profil[]>([]);

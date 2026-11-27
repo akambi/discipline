@@ -6,10 +6,12 @@ const { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateComm
 const { SESClient, SendEmailCommand }                            = require('@aws-sdk/client-ses');
 const jwt                                                        = require('jsonwebtoken');
 const { v4: uuidv4 }                                             = require('uuid');
+const { createRedeemHandler }                                    = require('./redeem');
 
 const REGION              = process.env.DYNAMODB_REGION    || 'us-east-1';
 const TABLE_USERS         = process.env.TABLE_USERS        || 'discipline_users';
 const TABLE_TOKENS        = process.env.TABLE_MAGIC_TOKENS || 'discipline_magic_tokens';
+const TABLE_CODES         = process.env.TABLE_ACCESS_CODES || 'discipline_access_codes';
 const JWT_SECRET          = process.env.DISCIPLINE_JWT_SECRET;
 const SES_FROM_EMAIL      = process.env.SES_FROM_EMAIL     || 'noreply@akambi-fagbohoun.com';
 const APP_DEEP_LINK_BASE  = process.env.APP_DEEP_LINK_BASE || 'pilotage://verify';
@@ -155,6 +157,21 @@ async function handleVerify(body) {
 
 // ─── Session (find-or-create user + JWT) ──────────────────────────────────────
 
+// Structure d'un nouveau compte : partagée par la connexion (magic link, code
+// de démo) et par l'activation d'un code partenaire (page /club).
+function buildNewUser(email, now = Date.now()) {
+  return {
+    userId:        uuidv4(),
+    email,
+    prenom:        email.split('@')[0],
+    timezone:      'America/Montreal',
+    expoPushToken: null,
+    dateCreation:  new Date(now).toISOString(),
+    profilsActifs: [],
+    actif:         true,
+  };
+}
+
 async function findOrCreateSession(email) {
   // Find or create user
   const userRes = await ddb.send(new QueryCommand({
@@ -169,18 +186,29 @@ async function findOrCreateSession(email) {
   let isNew = false;
 
   if (!user) {
-    user = {
-      userId:        uuidv4(),
-      email,
-      prenom:        email.split('@')[0],
-      timezone:      'America/Montreal',
-      expoPushToken: null,
-      dateCreation:  new Date().toISOString(),
-      profilsActifs: [],
-      actif:         true,
-    };
+    user = buildNewUser(email);
+    user.firstLoginAt = user.dateCreation;
     await ddb.send(new PutCommand({ TableName: TABLE_USERS, Item: user }));
     isNew = true;
+  } else if (!user.firstLoginAt && user.createdVia === 'club') {
+    // Compte créé par la page /club : première vraie connexion (entonnoir).
+    // Les autres comptes existants ont été créés à leur première connexion.
+    const nowIso = new Date().toISOString();
+    try {
+      await ddb.send(new UpdateCommand({
+        TableName: TABLE_USERS,
+        Key: { userId: user.userId },
+        UpdateExpression: 'SET firstLoginAt = :now',
+        ConditionExpression: 'attribute_exists(userId) AND attribute_not_exists(firstLoginAt)',
+        ExpressionAttributeValues: { ':now': nowIso },
+      }));
+      console.log(JSON.stringify({
+        type: 'analytics', event: 'first_login', origin: 'auth', ts: nowIso,
+        userId: user.userId, code: user.acquisition?.code ?? null,
+      }));
+    } catch (e) {
+      if (e.name !== 'ConditionalCheckFailedException') console.error(JSON.stringify({ type: 'first_login_update_failed', error: e.message }));
+    }
   }
 
   if (!JWT_SECRET) {
@@ -260,10 +288,19 @@ async function handleCode(body) {
   return respond(200, session);
 }
 
+// ─── Codes partenaires — POST /access-codes/redeem ────────────────────────────
+
+const handleRedeem = createRedeemHandler({
+  ddb, ses, respond, buildNewUser, isReviewEmail,
+  TABLE_USERS, TABLE_TOKENS, TABLE_CODES, SES_FROM_EMAIL,
+  secret: JWT_SECRET,
+});
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
+  // Function URL (payload 2.0) : la méthode est dans requestContext.http.
+  if ((event.httpMethod || event.requestContext?.http?.method) === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };
   }
 
@@ -279,6 +316,7 @@ exports.handler = async (event) => {
   if (path.endsWith('/magic-link')) return handleMagicLink(body);
   if (path.endsWith('/verify'))     return handleVerify(body);
   if (path.endsWith('/code'))       return handleCode(body);
+  if (path.endsWith('/access-codes/redeem')) return handleRedeem(body, event);
 
   return respond(404, { error: 'Route non trouvée' });
 };

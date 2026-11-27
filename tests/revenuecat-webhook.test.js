@@ -188,3 +188,17 @@ describe('identité, ordre et doublons', () => {
     expect(r.statusCode).toBe(200);
   });
 });
+
+describe('attribution aux codes partenaires', () => {
+  test('trial_started porte acquisitionCode', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: { userId: 'u-1', acquisition: { code: 'ENERGIE-NOV26' } } });
+    await call(rcEvent());
+    expect(logs('analytics')[0]).toMatchObject({ event: 'trial_started', acquisitionCode: 'ENERGIE-NOV26' });
+    expect(ddbMock.commandCalls(UpdateCommand)[0].args[0].input.ReturnValues).toBe('ALL_NEW');
+  });
+
+  test('sans acquisition : acquisitionCode null', async () => {
+    await call(rcEvent());
+    expect(logs('analytics')[0].acquisitionCode).toBeNull();
+  });
+});

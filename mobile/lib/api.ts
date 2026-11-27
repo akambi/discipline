@@ -353,6 +353,12 @@ export interface ServerPremium {
   productId: string | null;
   expiresAt: string | null;
   isTrial: boolean;
+  // v1.4.0 — accès offert à durée limitée (codes partenaires). Absents des
+  // réponses d'un serveur antérieur.
+  complimentaryPermanent?: boolean;
+  complimentaryUntil?: string | null;
+  complimentaryLabel?: string | null;
+  complimentaryExpiredAt?: string | null;
 }
 
 export async function fetchMe() {

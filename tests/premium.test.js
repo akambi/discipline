@@ -13,7 +13,7 @@ const PAST   = '2026-11-01T12:00:00Z';
 describe('copies de premium.js', () => {
   test('identiques dans toutes les Lambdas', () => {
     const ref = fs.readFileSync(path.join(__dirname, '../lambdas/api/premium.js'), 'utf8');
-    for (const d of ['capture', 'pilotage-soir', 'push-morning', 'push-evening', 'push-reminder', 'push-confirmation']) {
+    for (const d of ['auth', 'capture', 'pilotage-soir', 'push-morning', 'push-evening', 'push-reminder', 'push-confirmation']) {
       expect(fs.readFileSync(path.join(__dirname, `../lambdas/${d}/premium.js`), 'utf8')).toBe(ref);
     }
   });
@@ -34,6 +34,11 @@ describe('isPremium', () => {
     ['sans date', { abonnement: { status: 'active' } }, false],
     ['date invalide', { abonnement: { status: 'active', expiresAt: 'n/a' } }, false],
     ['complimentary non booléen', { complimentary: 'true' }, false],
+    ['complimentaryUntil futur', { complimentaryUntil: FUTURE }, true],
+    ['complimentaryUntil passé', { complimentaryUntil: PAST }, false],
+    ['complimentaryUntil invalide', { complimentaryUntil: 'bientôt' }, false],
+    ['complimentaryUntil passé + permanent', { complimentary: true, complimentaryUntil: PAST }, true],
+    ['complimentaryUntil passé + abonnement actif', { complimentaryUntil: PAST, abonnement: { status: 'active', expiresAt: FUTURE } }, true],
   ])('%s', (_, user, expected) => {
     expect(isPremium(user, NOW)).toBe(expected);
   });
@@ -42,7 +47,10 @@ describe('isPremium', () => {
 describe('premiumView', () => {
   test('essai en cours', () => {
     expect(premiumView({ abonnement: { status: 'trial', expiresAt: FUTURE, isTrial: true, productId: 'redsignal_premium_annual' } }, NOW))
-      .toEqual({ actif: true, source: 'store', complimentary: false, status: 'trial', productId: 'redsignal_premium_annual', expiresAt: FUTURE, isTrial: true });
+      .toEqual({
+        actif: true, source: 'store', complimentary: false, status: 'trial', productId: 'redsignal_premium_annual', expiresAt: FUTURE, isTrial: true,
+        complimentaryPermanent: false, complimentaryUntil: null, complimentaryLabel: null, complimentaryExpiredAt: null,
+      });
   });
 
   test('complimentary sans abonnement', () => {
@@ -53,4 +61,28 @@ describe('premiumView', () => {
     expect(premiumView({ abonnement: { status: 'active', expiresAt: PAST, isTrial: true } }, NOW))
       .toMatchObject({ actif: false, source: null, status: 'expired', isTrial: false });
   });
+
+  test('accès offert à durée limitée en cours', () => {
+    expect(premiumView({ complimentaryUntil: FUTURE, complimentaryLabel: 'Énergie Cardio' }, NOW)).toMatchObject({
+      actif: true, source: 'complimentary', complimentary: true, complimentaryPermanent: false,
+      complimentaryUntil: FUTURE, complimentaryLabel: 'Énergie Cardio', complimentaryExpiredAt: null,
+    });
+  });
+
+  test('accès offert à durée limitée expiré', () => {
+    expect(premiumView({ complimentaryUntil: PAST, complimentaryLabel: 'Énergie Cardio' }, NOW)).toMatchObject({
+      actif: false, source: null, complimentary: false, complimentaryUntil: PAST, complimentaryExpiredAt: PAST,
+    });
+  });
+
+  test('expiré mais abonné : pas de complimentaryExpiredAt', () => {
+    expect(premiumView({ complimentaryUntil: PAST, abonnement: { status: 'active', expiresAt: FUTURE } }, NOW))
+      .toMatchObject({ actif: true, source: 'store', complimentaryExpiredAt: null });
+  });
+
+  test('permanent : pas de date de fin', () => {
+    expect(premiumView({ complimentary: true, complimentaryUntil: FUTURE }, NOW))
+      .toMatchObject({ complimentaryPermanent: true, complimentaryUntil: null });
+  });
 });
+

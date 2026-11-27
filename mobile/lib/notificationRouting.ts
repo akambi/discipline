@@ -12,6 +12,9 @@ function hrefFor(data: any): Href | null {
     case 'priorities':   return '/(tabs)/priorities';
     case 'tasks':        return '/(tabs)/tasks';
     case 'confirmation': return '/confirmation';
+    // Fin d'un accès offert (codes partenaires, push-morning).
+    case 'paywall':
+      return { pathname: '/paywall', params: { source: data.source === 'expiration' ? 'expiration' : 'settings' } } as Href;
     case 'signal-checkin':
       return {
         pathname: '/signal-checkin',

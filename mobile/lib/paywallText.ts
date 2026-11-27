@@ -89,11 +89,35 @@ export function formatDateFr(iso: string | null): string {
   return d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+/** « JJ/MM » dans le fuseau de l'appareil. */
+export function formatDayMonth(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Accès offert tel que renvoyé par le serveur (sous-ensemble de ServerPremium). */
+export interface ComplimentaryLike {
+  complimentary: boolean;
+  complimentaryPermanent?: boolean;
+  complimentaryUntil?: string | null;
+  complimentaryLabel?: string | null;
+  complimentaryExpiredAt?: string | null;
+}
+
 /**
  * Libellé du statut. `entitlement` = entitlement « premium » du SDK (actif
- * ou dernier connu), `complimentary` = accès offert renvoyé par le serveur.
+ * ou dernier connu), `server` = accès offert renvoyé par le serveur (un booléen
+ * reste accepté : accès offert sans détail).
  */
-export function subscriptionStatusLabel(entitlement: EntitlementLike | null, complimentary: boolean): { title: string; detail: string | null } {
+export function subscriptionStatusLabel(
+  entitlement: EntitlementLike | null,
+  server: ComplimentaryLike | boolean | null,
+): { title: string; detail: string | null } {
+  const comp: ComplimentaryLike = typeof server === 'boolean' || !server
+    ? { complimentary: server === true, complimentaryPermanent: server === true }
+    : server;
   if (entitlement?.isActive) {
     const date = formatDateFr(entitlement.expirationDate);
     if (entitlement.billingIssueDetectedAt) {
@@ -108,7 +132,18 @@ export function subscriptionStatusLabel(entitlement: EntitlementLike | null, com
       ? { title: 'Actif', detail: `Renouvellement le ${date}.` }
       : { title: 'Annulé', detail: `Accès jusqu'au ${date}.` };
   }
-  if (complimentary) return { title: 'Accès offert (bêta)', detail: null };
+  if (comp.complimentary) {
+    if (!comp.complimentaryPermanent && comp.complimentaryUntil) {
+      return {
+        title:  comp.complimentaryLabel ? `Accès offert par ${comp.complimentaryLabel}` : 'Accès offert',
+        detail: `Jusqu'au ${formatDayMonth(comp.complimentaryUntil)}.`,
+      };
+    }
+    return { title: 'Accès offert (bêta)', detail: null };
+  }
   if (entitlement?.expirationDate) return { title: 'Expiré', detail: `Depuis le ${formatDateFr(entitlement.expirationDate)}.` };
+  if (comp.complimentaryExpiredAt) {
+    return { title: 'Accès offert terminé', detail: `Depuis le ${formatDayMonth(comp.complimentaryExpiredAt)}.` };
+  }
   return { title: 'Aucun abonnement', detail: null };
 }

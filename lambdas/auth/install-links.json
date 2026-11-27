@@ -1,0 +1,15 @@
+{
+  "ios": {
+    "mode": "testflight",
+    "testflightApp": "https://apps.apple.com/app/testflight/id899247664",
+    "join": "https://testflight.apple.com/join/htFy9rEJ",
+    "store": ""
+  },
+  "android": {
+    "mode": "closed_test",
+    "group": "https://groups.google.com/g/redsignal-beta",
+    "optIn": "https://play.google.com/apps/testing/com.akambi.pilotage",
+    "store": "https://play.google.com/store/apps/details?id=com.akambi.pilotage"
+  },
+  "site": "https://pilotage.akambi.com"
+}

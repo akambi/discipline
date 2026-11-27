@@ -12,6 +12,7 @@ const { DynamoDBDocumentClient, ScanCommand, GetCommand, UpdateCommand } = requi
 const { sendExpoPush }                                               = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
 const { messagesFor, handleTickets, hasPushToken } = require('./push-tokens');
+const { noticeFor, expiredToLog, noticeMessage } = require('./complimentaryNotices');
 
 const REGION        = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_USERS   = process.env.TABLE_USERS     || 'discipline_users';
@@ -67,18 +68,73 @@ function getLocalDateString(timezone) {
   }
 }
 
+function logAnalytics(event, fields) {
+  console.log(JSON.stringify({ type: 'analytics', event, origin: 'push-morning', ts: new Date().toISOString(), ...fields }));
+}
+
+// Fin des accès offerts (codes partenaires) : voir complimentaryNotices.js.
+// Traité pour tous les utilisateurs scannés, y compris sans jeton push
+// (l'événement complimentary_expired est journalisé quand même).
+async function processComplimentaryNotices(allUsers, messages) {
+  const now = Date.now();
+  for (const user of allUsers) {
+    if (!user.complimentaryUntil || user.complimentary === true) continue;
+    const code = user.acquisition?.code ?? null;
+
+    if (expiredToLog(user, now)) {
+      try {
+        await ddb.send(new UpdateCommand({
+          TableName: TABLE_USERS,
+          Key: { userId: user.userId },
+          UpdateExpression: 'SET complimentaryExpiredLogged = :u',
+          ConditionExpression: 'complimentaryUntil = :u AND (attribute_not_exists(complimentaryExpiredLogged) OR complimentaryExpiredLogged <> :u)',
+          ExpressionAttributeValues: { ':u': user.complimentaryUntil },
+        }));
+        logAnalytics('complimentary_expired', { userId: user.userId, code, subscribed: isPremium(user, now) });
+      } catch (e) {
+        if (e.name !== 'ConditionalCheckFailedException') throw e;
+      }
+      continue;
+    }
+
+    const notice = noticeFor(user, now);
+    if (!notice || !hasPushToken(user) || user.notifMatinActive === false) continue;
+    const tz = user.timezone || 'America/Montreal';
+    if (!isWithinWindow(getLocalHHMM(tz), user.heureNotifMatin || DEFAULT_HEURE_NOTIF_MATIN)) continue;
+
+    const attr = notice.kind === 'j3' ? 'complimentaryNoticeJ3' : 'complimentaryNoticeJ0';
+    try {
+      await ddb.send(new UpdateCommand({
+        TableName: TABLE_USERS,
+        Key: { userId: user.userId },
+        UpdateExpression: 'SET #m = :u',
+        ConditionExpression: 'complimentaryUntil = :u AND (attribute_not_exists(#m) OR #m <> :u)',
+        ExpressionAttributeNames: { '#m': attr },
+        ExpressionAttributeValues: { ':u': user.complimentaryUntil },
+      }));
+    } catch (e) {
+      if (e.name === 'ConditionalCheckFailedException') continue;
+      throw e;
+    }
+    messages.push(...messagesFor(user, noticeMessage(user, notice)));
+    logAnalytics('complimentary_expiring_notified', { userId: user.userId, code, days_left: notice.daysLeft });
+  }
+}
+
 exports.handler = async () => {
   const usersRes = await ddb.send(new ScanCommand({
     TableName: TABLE_USERS,
-    FilterExpression: 'actif = :true AND attribute_exists(expoPushToken)',
+    FilterExpression: 'actif = :true AND (attribute_exists(expoPushToken) OR attribute_exists(complimentaryUntil))',
     ExpressionAttributeValues: { ':true': true },
   }));
+
+  const messages = [];
+  await processComplimentaryNotices(usersRes.Items || [], messages);
 
   // Rappels réservés au premium (pas de push ni d'appel IA pour les autres).
   const withToken = (usersRes.Items || []).filter(hasPushToken);
   const users     = withToken.filter(u => isPremium(u));
   logSkipNonPremium('discipline-push-morning', withToken.length - users.length);
-  const messages = [];
   const today    = new Date().toISOString().slice(0, 10);
 
   for (const user of users) {

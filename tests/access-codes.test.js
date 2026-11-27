@@ -91,7 +91,10 @@ describe('QR code', () => {
 
   test('PNG généré avec l\'URL en données', async () => {
     const url = clubUrl('ENERGIE-NOV26');
-    const buf = await QRCode.toBuffer(url, { type: 'png', width: 1024, margin: 4, errorCorrectionLevel: 'M' });
+    // Petite image : l'encodage PNG de 1024 px prend ~40 s sous Jest (1,7 s
+    // hors Jest). La signature PNG et les données encodées ne dépendent pas
+    // de la taille ; le script de production garde 1024 px.
+    const buf = await QRCode.toBuffer(url, { type: 'png', width: 128, margin: 4, errorCorrectionLevel: 'M' });
     expect(buf.subarray(1, 4).toString()).toBe('PNG');
     const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
     expect(qr.segments.map(s => Buffer.from(s.data).toString()).join('')).toBe(url);

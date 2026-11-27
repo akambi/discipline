@@ -4,6 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchSuggestions, fetchProfils, Suggestion } from '../lib/api';
 import SuggestionsChecklist from '../components/SuggestionsChecklist';
+import { displayNameOf } from '../lib/profils';
 
 export default function SuggestionsReviewScreen() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -15,7 +16,7 @@ export default function SuggestionsReviewScreen() {
       .then(([sRes, pRes]) => {
         setSuggestions(sRes.suggestions);
         setProfilNoms(Object.fromEntries(
-          pRes.profils.map(p => [p.profilId, p.nom ?? p.objectifEmotionnel ?? p.profilId])
+          pRes.profils.map(p => [p.profilId, displayNameOf(p)])
         ));
       })
       .catch((e: any) => Alert.alert('Erreur', e.message))

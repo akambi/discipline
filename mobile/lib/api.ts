@@ -142,6 +142,14 @@ export async function fetchTasks(params: {
   return data as { tasks: Task[]; cursor: string | null };
 }
 
+/** 1.5.0 : texte, échéance et réalisation liée modifiables (toutes les tâches). */
+export async function updateTask(taskId: string, patch: { content?: string; deadline?: string | null; profilLie?: string | null }) {
+  const res  = await apiFetch(`/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(patch) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error ?? 'Erreur mise à jour', res.status);
+  return data as { success: boolean; taskId: string };
+}
+
 export async function markTaskComplete(taskId: string, statut: 'en_cours' | 'complete') {
   const res  = await apiFetch(`/tasks/${taskId}`, {
     method: 'PATCH',
@@ -193,7 +201,28 @@ export async function fetchRituelBilan() {
   const res  = await apiFetch('/rituel/bilan');
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Erreur chargement du bilan');
-  return data as { date: string; hasSignaux: boolean; priorites: BilanTask[]; autres: BilanTask[] };
+  return data as { date: string; hasSignaux: boolean; priorites: BilanTask[]; autres: BilanTask[]; revue?: Revue | null };
+}
+
+// ─── Revue de la semaine (1.5.0) ──────────────────────────────────────────────
+
+export interface Revue {
+  semaine: { debut: string; fin: string };
+  realisations: { profilId: string; title: string; mainObstacle: string; tachesTerminees: { taskId: string; content: string }[] }[];
+}
+
+export interface RevueAnswer {
+  profilId: string;
+  toujoursPriorite?: boolean | null;
+  obstacleConfirme?: boolean | null;
+  note?: string;
+}
+
+export async function postRevue(realisations: RevueAnswer[]) {
+  const res  = await apiFetch('/rituel/revue', { method: 'POST', body: JSON.stringify({ realisations }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error ?? 'Erreur enregistrement de la revue', res.status);
+  return data as { success: boolean; count: number };
 }
 
 /** Recalcule les priorités de demain. `signal` permet d'abandonner après 15 s. */
@@ -254,11 +283,13 @@ export async function syncSubscription() {
 export type ClientEvent =
   | 'paywall_viewed' | 'restore'
   | 'ritual_opened' | 'ritual_step_completed' | 'ritual_skipped' | 'ritual_completed'
-  | 'tasks_captured_count' | 'tasks_completed_count';
+  | 'tasks_captured_count' | 'tasks_completed_count'
+  | 'onboarding_started' | 'onboarding_completed' | 'first_priorities_viewed'
+  | 'weekly_review_opened' | 'weekly_review_completed';
 
 export interface EventProps {
   source?: string; found?: boolean; platform?: string;
-  step?: 1 | 2 | 3; count?: number;
+  step?: 1 | 2 | 3 | 4 | 5; count?: number;
   tasks_captured_count?: number; tasks_completed_count?: number; duree_s?: number;
 }
 
@@ -268,6 +299,9 @@ export function logEvent(event: ClientEvent, props: EventProps = {}) {
 }
 
 // ─── Profils ──────────────────────────────────────────────────────────────────
+
+export type Clarity = 'vague' | 'correct' | 'precis';
+export type ProfilStatus = 'active' | 'en_pause' | 'accomplie';
 
 export interface Profil {
   userId: string;
@@ -280,6 +314,24 @@ export interface Profil {
   contrainte?: string;
   contrainteDate?: string;
   besoinConfirmationContrainte?: boolean;
+  // 1.5.0 — absents des réponses d'un serveur antérieur
+  title?: string;
+  why?: string;
+  deadline?: string;
+  mainObstacle?: string;
+  lever?: string;
+  clarity?: Clarity;
+  clarifiedAt?: string;
+  status?: ProfilStatus;
+  createdAt?: string;
+  achievedAt?: string;
+  lastReviewedAt?: string;
+  driftCard?: { signaux: string[]; joursSansAvancer: number | null; detectedAt: string };
+  invitationPreciserVueAt?: string;
+}
+
+export function profilStatus(p: Profil): ProfilStatus {
+  return p.status ?? (p.actif === false ? 'en_pause' : 'active');
 }
 
 export async function fetchProfils() {
@@ -289,7 +341,8 @@ export async function fetchProfils() {
   return data as { profils: Profil[] };
 }
 
-export async function createProfils(profils: { nom: string; contrainte?: string }[]) {
+/** Réalisation saisie sans entretien (« Remplir moi-même »). */
+export async function createProfils(profils: { title: string; why?: string; mainObstacle?: string; lever?: string; deadline?: string | null }[]) {
   const res  = await apiFetch('/profils', {
     method: 'POST',
     body:   JSON.stringify({ profils }),
@@ -299,14 +352,30 @@ export async function createProfils(profils: { nom: string; contrainte?: string 
   return data as { success: boolean; profils: Profil[] };
 }
 
-export async function setProfilActif(profilId: string, actif: boolean) {
-  const res  = await apiFetch(`/profils/${profilId}`, {
-    method: 'PATCH',
-    body:   JSON.stringify({ actif }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour de la réalisation');
-  return data;
+export async function setProfilStatus(profilId: string, status: ProfilStatus) {
+  const res  = await apiFetch(`/profils/${profilId}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error ?? 'Erreur mise à jour de la réalisation', res.status);
+  return data as { success: boolean; profilId: string; status: ProfilStatus };
+}
+
+export interface ProfilFields { title?: string; why?: string; deadline?: string | null; mainObstacle?: string; lever?: string }
+
+/** Modification d'une réalisation : renvoie la clarté réévaluée (« vague » → proposer de préciser). */
+export async function updateProfil(profilId: string, fields: ProfilFields) {
+  const res  = await apiFetch(`/profils/${profilId}`, { method: 'PATCH', body: JSON.stringify(fields) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error ?? 'Erreur mise à jour de la réalisation', res.status);
+  return data as { success: boolean; profil: Profil; clarity: Clarity | null };
+}
+
+export async function driftAction(profilId: string, action: 'continue' | 'modify' | 'pause') {
+  const res = await apiFetch(`/profils/${profilId}/drift`, { method: 'POST', body: JSON.stringify({ action }) });
+  if (!res.ok) throw new ApiError('Erreur', res.status);
+}
+
+export function markInvitationVue(profilId: string) {
+  apiFetch(`/profils/${profilId}/invitation-vue`, { method: 'POST' }).catch(() => {});
 }
 
 export async function deleteProfil(profilId: string) {
@@ -323,7 +392,65 @@ export async function updateContrainte(profilId: string, contrainte: string) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour de la contrainte');
-  return data as { success: boolean; profilId: string; contrainte: string; contrainteDate: string };
+  return data as { success: boolean; profilId: string; contrainte: string; contrainteDate: string; clarity?: Clarity | null };
+}
+
+// ─── Entretien de clarification (1.5.0) ─────────────────────────────────────────
+
+export type ClarificationMode = 'onboarding' | 'nouvelle' | 'preciser' | 'verification' | 'obstacle';
+
+export interface Synthese {
+  title: string;
+  why: string;
+  mainObstacle: string;
+  lever: string;
+  deadline: string | null;
+}
+
+export type ClarificationTour =
+  | { type: 'question'; numero: number; question: string; options: string[]; cible: 'resultat' | 'echeance' | 'obstacle'; clarity: Clarity }
+  | { type: 'synthese'; synthese: Synthese; clarity: Clarity }
+  | { type: 'detresse' }
+  | { type: 'hors_sujet' };
+
+export interface ClarificationSession {
+  clarificationId: string;
+  mode: ClarificationMode;
+  profilId: string | null;
+  statut: 'en_cours' | 'validee' | 'abandonnee' | 'detresse';
+  tour: ClarificationTour | null;
+}
+
+async function clarificationCall(path: string, body?: unknown, method = 'POST') {
+  const res  = await apiFetch(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new ApiError(data.error ?? 'Erreur', res.status) as ApiError & { code?: string };
+    err.code = data.code;
+    throw err;
+  }
+  return data;
+}
+
+export function startClarification(mode: ClarificationMode, rawInput: string, profilId?: string) {
+  return clarificationCall('/clarifications', { mode, rawInput, ...(profilId ? { profilId } : {}) }) as Promise<ClarificationSession>;
+}
+
+/** tourId (uuid par réponse) : un renvoi après une coupure réseau ne consomme pas de relance. */
+export function answerClarification(clarificationId: string, answer: { texte?: string; option?: string; passer?: boolean }, tourId: string) {
+  return clarificationCall(`/clarifications/${clarificationId}/reponse`, { ...answer, tourId }) as Promise<ClarificationSession>;
+}
+
+export function getClarification(clarificationId: string) {
+  return clarificationCall(`/clarifications/${clarificationId}`, undefined, 'GET') as Promise<ClarificationSession>;
+}
+
+export function validateClarification(clarificationId: string, synthese: Synthese, corrigee: boolean) {
+  return clarificationCall(`/clarifications/${clarificationId}/valider`, { synthese, corrigee }) as Promise<{ success: boolean; profil: Profil; clarity: Clarity | null }>;
+}
+
+export function fetchPremieresPriorites(profilId: string) {
+  return clarificationCall('/onboarding/premieres-priorites', { profilId }) as Promise<{ date: string; signaux: Signal[]; deja?: boolean }>;
 }
 
 // ─── User settings ────────────────────────────────────────────────────────────
@@ -343,7 +470,12 @@ export interface UserProfile {
   notifSoirActive: boolean;
   notifConfirmationActive: boolean;
   premium?: ServerPremium;
+  // 1.5.0
+  onboardingStep?: OnboardingStep;
+  jourRevue?: number;
 }
+
+export type OnboardingStep = 'promesse' | 'entretien' | 'priorites' | 'capture' | 'termine';
 
 export interface ServerPremium {
   actif: boolean;
@@ -378,6 +510,8 @@ export async function updateMe(patch: {
   notifMidiActive?: boolean;
   notifSoirActive?: boolean;
   notifConfirmationActive?: boolean;
+  onboardingStep?: OnboardingStep;
+  jourRevue?: number;
 }) {
   const res  = await apiFetch('/users/me', {
     method: 'PATCH',

@@ -7,9 +7,9 @@ import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   fetchPrioritiesToday, recalculatePriorities, fetchSuggestions, fetchProfils, fetchCercleEvents,
-  Signal, Suggestion,
+  driftAction, markInvitationVue, Profil, profilStatus, Signal, Suggestion,
 } from '../../lib/api';
-import { useProfilNames } from '../../lib/profils';
+import { displayNameOf, useProfilNames } from '../../lib/profils';
 import PremiumGate from '../../components/PremiumGate';
 import SignalCard from '../../components/SignalCard';
 import { formatLocalDate } from '../../lib/labels';
@@ -25,6 +25,9 @@ function PrioritiesScreen() {
   const [pendingSuggestions, setPendingSuggestions] = useState<Suggestion[]>([]);
   const [cercleUnseen,       setCercleUnseen]       = useState(false);
   const [contrainteAConfirmer, setContrainteAConfirmer] = useState<{ profilId: string; nom: string }[]>([]);
+  // 1.5.0 : une carte à la fois — décrochage d'abord, sinon invitation à préciser (une seule fois).
+  const [drift,      setDrift]      = useState<Profil | null>(null);
+  const [invitation, setInvitation] = useState<Profil | null>(null);
 
   async function load() {
     try {
@@ -41,9 +44,13 @@ function PrioritiesScreen() {
       setContrainteAConfirmer(
         profilRes.profils
           .filter(p => p.besoinConfirmationContrainte)
-          .map(p => ({ profilId: p.profilId, nom: p.nom ?? p.objectifEmotionnel ?? p.profilId }))
+          .map(p => ({ profilId: p.profilId, nom: displayNameOf(p) }))
       );
       setCercleUnseen(cercleRes.hasUnseen);
+      const actives = profilRes.profils.filter(p => profilStatus(p) === 'active');
+      const d = actives.find(p => p.driftCard) ?? null;
+      setDrift(d);
+      setInvitation(d ? null : actives.find(p => p.clarity === 'vague' && !p.invitationPreciserVueAt) ?? null);
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
     } finally {
@@ -64,6 +71,28 @@ function PrioritiesScreen() {
     } finally {
       setRecalculating(false);
     }
+  }
+
+  function openClarifier(mode: 'preciser' | 'obstacle', profilId: string) {
+    router.push({ pathname: '/clarifier', params: { mode, profilId, from: 'priorites' } });
+  }
+
+  async function onDrift(p: Profil, action: 'continue' | 'modify' | 'pause') {
+    setDrift(null);
+    try {
+      await driftAction(p.profilId, action);
+    } catch {
+      // La carte reviendra au prochain chargement.
+    }
+    if (action === 'continue') openClarifier('obstacle', p.profilId);
+    else if (action === 'modify') openClarifier('preciser', p.profilId);
+    else load();
+  }
+
+  function onInvitation(p: Profil, accept: boolean) {
+    setInvitation(null);
+    markInvitationVue(p.profilId);
+    if (accept) openClarifier('preciser', p.profilId);
   }
 
   function renderSignal(signal: Signal, index: number) {
@@ -104,6 +133,41 @@ function PrioritiesScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor="#6c63ff" />
           }
         >
+          {drift && (
+            <View style={styles.card}>
+              <Text style={styles.cardText}>
+                Ta réalisation « {displayNameOf(drift)} » {drift.driftCard?.joursSansAvancer
+                  ? `n'a pas avancé depuis ${drift.driftCard.joursSansAvancer} jours`
+                  : "n'avance pas ces derniers temps"}. Est-ce toujours ta priorité ?
+              </Text>
+              <TouchableOpacity style={styles.cardBtn} onPress={() => onDrift(drift, 'continue')}>
+                <Text style={styles.cardBtnText}>Toujours ma priorité</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.cardBtn} onPress={() => onDrift(drift, 'modify')}>
+                <Text style={styles.cardBtnText}>Je veux la modifier</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.cardBtn, styles.cardBtnLast]} onPress={() => onDrift(drift, 'pause')}>
+                <Text style={styles.cardBtnMuted}>Mettre en pause</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {invitation && (
+            <View style={styles.card}>
+              <Text style={styles.cardText}>
+                Tes priorités seront plus utiles si tu précises ta réalisation « {displayNameOf(invitation)} ». 2 minutes ?
+              </Text>
+              <View style={styles.cardRow}>
+                <TouchableOpacity style={styles.cardPrimary} onPress={() => onInvitation(invitation, true)}>
+                  <Text style={styles.cardPrimaryText}>Préciser</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => onInvitation(invitation, false)}>
+                  <Text style={styles.cardBtnMuted}>Plus tard</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
           {contrainteAConfirmer.map(({ profilId, nom }) => (
             <TouchableOpacity
               key={profilId}
@@ -180,6 +244,18 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#78350f',
   },
   contrainteBannerText: { color: '#fbbf24', fontSize: 14, lineHeight: 20 },
+  card: {
+    backgroundColor: '#16213e', borderRadius: 14, padding: 16, marginBottom: 14,
+    borderWidth: 1, borderColor: '#6c63ff',
+  },
+  cardText:    { color: '#fff', fontSize: 15, lineHeight: 22, marginBottom: 12 },
+  cardBtn:     { paddingVertical: 12, borderTopWidth: 1, borderTopColor: '#2d2d4e' },
+  cardBtnLast: { paddingBottom: 2 },
+  cardBtnText: { color: '#a5a0ff', fontSize: 15, fontWeight: '600' },
+  cardBtnMuted: { color: '#888', fontSize: 15 },
+  cardRow:     { flexDirection: 'row', alignItems: 'center', gap: 20 },
+  cardPrimary: { backgroundColor: '#6c63ff', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 18 },
+  cardPrimaryText: { color: '#fff', fontSize: 15, fontWeight: '700' },
   emptyBox: { alignItems: 'center', marginTop: 60, paddingHorizontal: 32 },
   emptyIcon:  { fontSize: 64, marginBottom: 16 },
   emptyTitle: { fontSize: 20, fontWeight: '700', color: '#fff', marginBottom: 12 },

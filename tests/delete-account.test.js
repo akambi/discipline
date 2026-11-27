@@ -69,7 +69,7 @@ describe('DELETE /users/me', () => {
     const r = await call('DELETE', '/users/me');
     expect(r.status).toBe(200);
     expect(r.body.deleted).toEqual({
-      tasks: 60, profils: 2, signaux: 2, suggestions: 2,
+      tasks: 60, profils: 2, signaux: 2, suggestions: 2, clarifications: 2,
       confirmTokens: 1, magicTokens: 2, revenuecat: 'skipped', user: 1,
     });
 

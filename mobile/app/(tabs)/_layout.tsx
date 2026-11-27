@@ -1,9 +1,11 @@
 import { Tabs, router } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../lib/auth';
 import { usePremium } from '../../lib/premium';
 import { useProfilNames } from '../../lib/profils';
+import { fetchMe } from '../../lib/api';
+import { markOnboardingResumeDone, onboardingResumeDone, onboardingRoute } from '../../lib/onboarding';
 
 const EXPIRATION_PAYWALL_MS = 7 * 86400 * 1000;
 
@@ -11,6 +13,23 @@ export default function TabsLayout() {
   const { user } = useAuth();
   const { isPremium, ready, server, openPaywall, paywallShownThisLaunch, markPaywallShown } = usePremium();
   const { loaded: profilsLoaded, count: profilCount } = useProfilNames();
+  // 1.5.0 : onboarding non terminé (app fermée en cours) → reprise, une fois par lancement.
+  const [onboardingChecked, setOnboardingChecked] = useState(onboardingResumeDone());
+
+  useEffect(() => {
+    if (!user || onboardingChecked) return;
+    let cancelled = false;
+    fetchMe()
+      .then(async me => {
+        const route = await onboardingRoute(me.onboardingStep);
+        if (cancelled) return;
+        markOnboardingResumeDone();
+        if (route) router.replace(route);
+        else setOnboardingChecked(true);
+      })
+      .catch(() => { if (!cancelled) setOnboardingChecked(true); });
+    return () => { cancelled = true; };
+  }, [user?.userId, onboardingChecked]);
 
   // Utilisateur non premium qui a déjà au moins une réalisation (y compris les
   // utilisateurs existants qui passent en 1.2) : paywall au plus une fois par
@@ -19,14 +38,14 @@ export default function TabsLayout() {
   // Fin récente d'un accès offert (codes partenaires) : paywall même sans
   // réalisation, avec source = 'expiration'.
   useEffect(() => {
-    if (!user || !ready || !profilsLoaded || isPremium) return;
+    if (!user || !ready || !profilsLoaded || isPremium || !onboardingChecked) return;
     if (paywallShownThisLaunch()) return;
     const expiredAt = Date.parse(server?.complimentaryExpiredAt ?? '');
     const recentExpiration = Number.isFinite(expiredAt) && Date.now() - expiredAt < EXPIRATION_PAYWALL_MS;
     if (!recentExpiration && profilCount === 0) return;
     markPaywallShown();
     openPaywall(recentExpiration ? 'expiration' : 'launch');
-  }, [user, ready, profilsLoaded, isPremium, profilCount, server?.complimentaryExpiredAt]);
+  }, [user, ready, profilsLoaded, isPremium, profilCount, server?.complimentaryExpiredAt, onboardingChecked]);
 
   // Redirect to auth if not logged in
   useEffect(() => {

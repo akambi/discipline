@@ -33,7 +33,7 @@
 <body>
   <main>
     <h1>Politique de confidentialité</h1>
-    <p class="lead">Dernière mise à jour : 25 novembre 2026</p>
+    <p class="lead">Dernière mise à jour : 27 novembre 2026</p>
 
     <p>RedSignal est une application de priorisation personnelle. Cette page explique quelles données nous collectons, pourquoi, avec qui elles sont partagées et comment les supprimer.</p>
 
@@ -43,6 +43,8 @@
       <tr><td>Adresse email</td><td>Connexion par lien magique, identification du compte.</td></tr>
       <tr><td>Prénom (déduit de l'email), fuseau horaire</td><td>Personnalisation et envoi des rappels à la bonne heure.</td></tr>
       <tr><td>Tâches, réalisations, contraintes, priorités</td><td>Fonctionnement de l'application : capture, classement, calcul des priorités du jour, suggestions.</td></tr>
+      <tr><td>Réponses à l'entretien de clarification d'une réalisation (texte), réalisation précisée (formulation, motivation, échéance, obstacle principal, levier) et ses versions successives</td><td>Préciser tes réalisations pour que tes priorités et suggestions soient utiles. Les réponses de l'entretien sont effacées au bout de 7 jours ; seule ta première réponse reste enregistrée avec la réalisation.</td></tr>
+      <tr><td>Revue de la semaine (ce qui a avancé, obstacle confirmé ou non), suivi du rituel du soir</td><td>Repérer une réalisation qui n'avance plus et te proposer de la préciser ou de la mettre en pause.</td></tr>
       <tr><td>Horaires et préférences de rappels</td><td>Envoi des notifications que tu as choisies.</td></tr>
       <tr><td>Numéro de téléphone (facultatif)</td><td>Envoi du rappel du soir par SMS, uniquement si tu l'as renseigné.</td></tr>
       <tr><td>Jeton de notification de l'appareil</td><td>Envoi des notifications push.</td></tr>
@@ -51,13 +53,13 @@
       <tr><td>Dates de première connexion et de dernière utilisation</td><td>Mesure de l'utilisation de l'application (statistiques globales, notamment par partenaire).</td></tr>
     </table>
     <p>Si tu actives un accès offert par un partenaire sur <a href="/club">pilotage.akambi.com/club</a>, l'adresse email que tu saisis sert à créer ton compte et à t'envoyer les instructions d'installation. Le nom du partenaire est conservé avec ton compte pour mesurer les inscriptions par partenaire. Le partenaire ne reçoit aucune donnée personnelle de notre part : seulement, sur demande, des chiffres globaux (nombre d'activations, d'utilisateurs actifs, d'abonnés). Pour limiter les abus, l'adresse IP de la page d'activation est utilisée sous forme chiffrée (hachée) et effacée au bout de deux heures au plus.</p>
-    <p>La dictée vocale est transcrite directement sur ton téléphone lorsque celui-ci le permet. Sinon, elle utilise le service de reconnaissance vocale d'Apple (iPhone) ou de Google (Android), qui reçoit alors l'audio pour le transcrire. Nous ne recevons que le texte, jamais l'enregistrement audio.</p>
+    <p>La dictée vocale (capture des tâches, entretien de clarification, revue de la semaine) est transcrite directement sur ton téléphone lorsque celui-ci le permet. Sinon, elle utilise le service de reconnaissance vocale d'Apple (iPhone) ou de Google (Android), qui reçoit alors l'audio pour le transcrire. Nous ne recevons que le texte, jamais l'enregistrement audio.</p>
     <p>Nous ne collectons ni ta localisation, ni tes contacts, ni tes photos, et nous n'utilisons aucun traceur publicitaire.</p>
 
     <h2>Prestataires</h2>
     <ul>
       <li><strong>Amazon Web Services</strong> (États-Unis, région us-east-1) : hébergement, base de données, envoi des emails et des SMS.</li>
-      <li><strong>Anthropic (API Claude)</strong> : analyse du texte de tes tâches et de tes réalisations par intelligence artificielle, pour les classer, calculer tes priorités et proposer des suggestions. Anthropic n'utilise pas ces données pour entraîner ses modèles.</li>
+      <li><strong>Anthropic (API Claude)</strong> : analyse du texte de tes tâches, de tes réalisations et de tes réponses à l'entretien de clarification par intelligence artificielle, pour les classer, clarifier tes réalisations, calculer tes priorités et proposer des suggestions. Seul le texte est transmis (ta réponse orale est transcrite sur ton téléphone quand c'est possible), jamais l'audio. Anthropic n'utilise pas ces données pour entraîner ses modèles.</li>
       <li><strong>Expo</strong> : acheminement des notifications push.</li>
       <li><strong>RevenueCat</strong> : gestion des abonnements (identifiant interne et historique d'achat, sans ton nom ni ton email).</li>
       <li><strong>Apple et Google</strong> : paiement des abonnements. Nous n'avons jamais accès à tes informations de paiement.</li>

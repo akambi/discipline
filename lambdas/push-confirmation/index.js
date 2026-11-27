@@ -42,6 +42,27 @@ const RITUEL_URL          = process.env.RITUEL_URL         || 'https://pilotage.
 const RITUEL_TITLE    = 'Ton rituel de fin de journée';
 const RITUEL_BODY     = '2 minutes pour faire le bilan et vider ta tête.';
 const RITUEL_SMS      = `${RITUEL_TITLE} : ${RITUEL_BODY.charAt(0).toLowerCase()}${RITUEL_BODY.slice(1)} ${RITUEL_URL}?src=sms`;
+// 1.5.0 — jour de revue (discipline_users.jourRevue, dimanche par défaut) :
+// même notification, texte de la revue de la semaine.
+const REVUE_TITLE = 'Ta revue de la semaine';
+const REVUE_BODY  = '2 minutes pour faire le point sur ce qui compte.';
+const REVUE_SMS   = `${REVUE_TITLE} : ${REVUE_BODY.charAt(0).toLowerCase()}${REVUE_BODY.slice(1)} ${RITUEL_URL}?src=sms`;
+const RITUEL_JOURNAL_JOURS = 14;
+
+function isJourRevue(user, localDate) {
+  const jour = Number.isInteger(user.jourRevue) ? user.jourRevue : 0;
+  return new Date(`${localDate}T12:00:00Z`).getUTCDay() === jour;
+}
+
+// Journal du rituel (lu par discipline-goal-drift) : « propose » à l'envoi,
+// « termine » écrit par l'API à la fin du rituel. 14 jours conservés.
+function nextRituelJournal(user, localDate) {
+  const journal = { ...(user.rituelJournal || {}) };
+  if (journal[localDate] !== 'termine') journal[localDate] = 'propose';
+  const limite = new Date(Date.parse(`${localDate}T12:00:00Z`) - RITUEL_JOURNAL_JOURS * 86400e3).toISOString().slice(0, 10);
+  for (const d of Object.keys(journal)) if (d < limite) delete journal[d];
+  return journal;
+}
 
 function rituelEnabled() {
   return process.env.RITUEL_ENABLED === 'true';
@@ -132,7 +153,7 @@ async function handleScheduled() {
 
     let channel;
     if (rituelEnabled()) {
-      channel = await sendRituel(user, pushMessages);
+      channel = await sendRituel(user, pushMessages, isJourRevue(user, localDate));
     } else {
       channel = await sendConfirmation(user, localDate, pushMessages);
     }
@@ -150,8 +171,8 @@ async function handleScheduled() {
     await ddb.send(new UpdateCommand({
       TableName: TABLE_USERS,
       Key: { userId: user.userId },
-      UpdateExpression: 'SET confirmationPushDate = :d',
-      ExpressionAttributeValues: { ':d': localDate },
+      UpdateExpression: rituelEnabled() ? 'SET confirmationPushDate = :d, rituelJournal = :j' : 'SET confirmationPushDate = :d',
+      ExpressionAttributeValues: { ':d': localDate, ...(rituelEnabled() ? { ':j': nextRituelJournal(user, localDate) } : {}) },
     }));
   }
 
@@ -167,10 +188,10 @@ async function handleScheduled() {
 
 // Rituel (1.3+) : envoyé même sans priorité du jour (le rituel sert aussi à
 // capturer et à préparer demain). Renvoie le canal utilisé, ou null.
-async function sendRituel(user, pushMessages) {
+async function sendRituel(user, pushMessages, revue = false) {
   if (user.phoneNumber) {
     try {
-      await envoyerSMS(user.phoneNumber, RITUEL_SMS);
+      await envoyerSMS(user.phoneNumber, revue ? REVUE_SMS : RITUEL_SMS);
       return 'sms';
     } catch (e) {
       console.error(`Erreur envoi SMS rituel pour ${user.userId}:`, e);
@@ -178,8 +199,8 @@ async function sendRituel(user, pushMessages) {
     }
   }
   const msgs = messagesFor(user, {
-    title: RITUEL_TITLE,
-    body:  RITUEL_BODY,
+    title: revue ? REVUE_TITLE : RITUEL_TITLE,
+    body:  revue ? REVUE_BODY : RITUEL_BODY,
     data:  { screen: 'rituel', source: 'notification' },
   });
   if (msgs.length === 0) return null;

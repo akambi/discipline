@@ -1,90 +1,117 @@
 'use strict';
 
+// POST /tasks/capture (lambdas/capture) — réécrit pour la 1.5.0 : la version
+// précédente du fichier était corrompue dans le dépôt depuis 8b6d8e7.
+
+process.env.AWS_ACCESS_KEY_ID = 'test';
+process.env.AWS_SECRET_ACCESS_KEY = 'test';
+delete process.env.AWS_PROFILE;
+delete process.env.AWS_SESSION_TOKEN;
+process.env.DISCIPLINE_JWT_SECRET = 'test-secret';
+
+const jwt = require('../lambdas/capture/node_modules/jsonwebtoken');
 const { mockClient } = require('aws-sdk-client-mock');
-const { DynamoDBDocumentClient, QueryCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 
-const ddbMock = mockClient(DynamoDBDocumentClient);
+const LIB = '../lambdas/capture/node_modules/@aws-sdk/lib-dynamodb';
+const TOKEN = jwt.sign({ userId: 'aka' }, 'test-secret');
+const UUID = '0b6c3a8e-5f0d-4e2a-9c1b-2d3e4f5a6b7c';
 
-const mockExtractTask = jest.fn();
-jest.mock('../lambdas/capture/extractTask', () => ({ extractTask: mockExtractTask }));
+const PREMIUM_USER = { userId: 'aka', complimentary: true };
+const FREE_USER    = { userId: 'aka' };
+const PROFILS = [
+  { userId: 'aka', profilId: 'achat_maison', nom: 'Acheter maison', priorite: 1, actif: true, nonNegociables: [] },
+  { userId: 'aka', profilId: 'ca_reussir_etranger', nom: 'Réussir à l\'étranger', priorite: 2, actif: true, nonNegociables: [] },
+];
 
-const PROFIL_ACHAT = {
-  userId: 'aka', profilId: 'achat_maison', type: 'financier',
-  priorite: 1, actif: true,
-  nonNegociables: ['Envoyer toutes les factures clients en attente'],
-};
+let ddbMock, lib, mockExtractTask, handler;
 
-describe('POST /tasks/capture', () => {
-  let handler;
+function event(body, { token = TOKEN } = {}) {
+  return {
+    httpMethod: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify(body),
+  };
+}
 
-  beforeAll(() => {
-    process.env.DISCIPLINE_API_KEY = 'test-key';
-    process.env.DYNAMODB_REGION = 'us-east-1';
-    jest.mock('uuid', () => ({ v4: () => 'mock-uuid-1234' }));
-    handler = require('../lambdas/capture/index');
+function setup({ user = PREMIUM_USER, profils = PROFILS, existingTask = null } = {}) {
+  jest.resetModules();
+  lib = require(LIB);
+  ddbMock = mockClient(lib.DynamoDBDocumentClient);
+  ddbMock.on(lib.GetCommand, { TableName: 'discipline_users' }).resolves({ Item: user });
+  ddbMock.on(lib.GetCommand, { TableName: 'discipline_tasks' }).resolves({ Item: existingTask || undefined });
+  ddbMock.on(lib.QueryCommand).resolves({ Items: profils });
+  ddbMock.on(lib.PutCommand).resolves({});
+  ddbMock.on(lib.UpdateCommand).resolves({});
+  mockExtractTask = jest.fn().mockResolvedValue({
+    category: 'revenu', deadline: '2026-12-15', profilLie: 'achat_maison', nonNegociableLie: null,
   });
+  jest.doMock('../lambdas/capture/extractTask', () => ({ extractTask: mockExtractTask }));
+  handler = require('../lambdas/capture/index').handler;
+}
 
-  beforeEach(() => {
-    ddbMock.reset();
-    ddbMock.on(QueryCommand).resolves({ Items: [PROFIL_ACHAT] });
-    ddbMock.on(PutCommand).resolves({});
-    mockExtractTask.mockResolvedValue({
-      category: 'admin',
-      deadline: '2026-06-13',
-      profilLie: 'achat_mais      profilLie: 'achat_mais      profilLie: 'achat_mais      profilLie: 'achat_mais      );
+afterEach(() => { jest.resetModules(); });
 
-  test('retourne 200 et les champs attendus pour une t�  test('retourne 200 et les champ) => {
-    const event = {
-      headers: { Authorization: 'Bearer test-key' },
-      body: JSON.stringify({ user      body: JSON.stringioyer facture client Dupont avant vendredi' }),
-    };
-    const res  = await handler.handler(event);
-    const body = JSON.parse(res.body);
-    expect(res.statusCode).toBe(200);
-    expect(body.su    expect(body.su
-    expect(body.category).toBe('admin');
-    expect(body.profilLie).toBe('achat_maison');
-    expect(body.nonNegociableLie).toBe('Envoyer toutes les factures cl    expect(body.nonNegociableLie).toBe('Envoyer tve    ofilLie null pour une tâche sans lien', async () => {
-    mockExtractTask.mockResolvedValue({ category: 'perso    mockExtractTask.mockResolvedValue({ n    mockExtractTask.mockResolvedValue(ent = {
-      headers: { Authorization: 'Bearer test-key'      headers: { Authorization: 'Bearer test-key'      headers: { Authorization: 'Bearer test-key'      headers: { Authndler(event);
-    const body = JSON.parse(res.body);
-    expect(res.statusCode).toBe(200);
-    expect(body.profilLie).toBeNull();
+test('401 sans jeton', async () => {
+  setup();
+  const res = await handler(event({ content: 'x' }, { token: null }));
+  expect(res.statusCode).toBe(401);
+});
+
+test('400 sans content', async () => {
+  setup();
+  const res = await handler(event({}));
+  expect(res.statusCode).toBe(400);
+});
+
+test('402 pour un non-premium, sans appel IA', async () => {
+  setup({ user: FREE_USER });
+  const res = await handler(event({ content: 'Appeler le courtier' }));
+  expect(res.statusCode).toBe(402);
+  expect(mockExtractTask).not.toHaveBeenCalled();
+});
+
+test('200 : tâche classée par l\'IA puis enregistrée', async () => {
+  setup();
+  const res = await handler(event({ content: 'Appeler le courtier', source: 'rituel' }));
+  expect(res.statusCode).toBe(200);
+  expect(JSON.parse(res.body)).toMatchObject({ success: true, category: 'revenu', profilLie: 'achat_maison' });
+
+  // Contexte local (date du jour, pays) transmis depuis la 1.5.0.
+  expect(mockExtractTask).toHaveBeenCalledWith('Appeler le courtier', PROFILS, expect.objectContaining({ date_du_jour: expect.any(String), pays: 'Canada (Québec)' }));
+  const put = ddbMock.commandCalls(lib.PutCommand)[0].args[0].input;
+  expect(put.TableName).toBe('discipline_tasks');
+  expect(put.Item).toMatchObject({
+    userId: 'aka', content: 'Appeler le courtier', category: 'revenu', deadline: '2026-12-15',
+    profilLie: 'achat_maison', statut: 'en_cours', dateCompletion: null, source: 'rituel',
   });
+  // tasksUpdatedAt mis à jour pour push-evening.
+  expect(ddbMock.commandCalls(lib.UpdateCommand)).toHaveLength(1);
+});
 
-  test('retourne 401 avec une clé API invalide', async () => {
-    const event = {
-      headers: { Authorization: 'Bearer wrong-key' },
-      body: JSON.stringify({ userId: 'aka', content: 'Test' }),
-    };
-    const res = await handler.handler(event);
-    expect(res.statusCode).toBe(401);
-  });
+test('valeurs par défaut quand l\'IA ne renvoie rien d\'utile', async () => {
+  setup();
+  mockExtractTask.mockResolvedValue({});
+  const res = await handler(event({ content: 'Acheter du lait' }));
+  expect(JSON.parse(res.body)).toMatchObject({ category: 'personnel', profilLie: null });
+});
 
-  test('retourne 400 si userId est absent', async () => {
-    const event = {
-      headers: { Authorization: 'Bearer test-key' },
-      body: JSON.stringify({ content: 'Tâche sans userId' }),
-    };
-    const res = await handler.handler(event);
-    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCodeey    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCode).to    expect(res.statusCodeey    ex de 2 profils actifs', async () => {
-    ddbMock.on(QueryCommand).resolves({
-      Items: [
-        { ...PROFIL_ACHAT, profilId: 'p1' },
-        { ...PROFIL_ACHAT, profilId: 'p2' },
-        { ...PROFIL_ACHAT, profilId: 'p3' },
-      ],
-    });
-    const event = {
-      headers: { Authorization: 'Bearer test-key' },
-      body: JSON.stringify({ userId: 'aka', content: 'Test' }),
-    };
-    const res  = await handler.handler(event);
-    const body = JSON.parse(res.body);
-    expect(res.statusCode).toBe(400);
-    expect(body.error).toMatch(/Max 2 profils/);
-  });
+test('400 si plus de 2 réalisations actives', async () => {
+  setup({ profils: [...PROFILS, { ...PROFILS[0], profilId: 'troisieme', priorite: 3 }] });
+  const res = await handler(event({ content: 'x' }));
+  expect(res.statusCode).toBe(400);
+  expect(mockExtractTask).not.toHaveBeenCalled();
+});
 
-  test('sauvegarde la tâche dans DynamoDB avec les bons cha  test('sauvegarde la tâche dans DynamoDB a    test('sauvegarde la tâche dans DynamoDB avec les bons cha  test('sauvegarde la tâche dans DynamoDB a    test('sauvegarde la tâche dans DynamoDB avec les bons cha  test('sauvegarde la tâche dans DynamoDB a    test('sauvegarde la tâche dans DynamoDB avec les bons cha  test('sauvegarde la tâche dans DynamoDB a    test('sauvegarde la tâche dans DynamoDB avec les bons cha  t    expect(item.createdAt).toBeDefined();
-  });
+test('clientTaskId déjà enregistré : tâche existante renvoyée, sans IA ni doublon', async () => {
+  setup({ existingTask: { taskId: UUID, category: 'admin', profilLie: null, nonNegociableLie: null } });
+  const res = await handler(event({ content: 'x', clientTaskId: UUID }));
+  expect(JSON.parse(res.body)).toMatchObject({ taskId: UUID, category: 'admin' });
+  expect(mockExtractTask).not.toHaveBeenCalled();
+  expect(ddbMock.commandCalls(lib.PutCommand)).toHaveLength(0);
+});
+
+test('400 si clientTaskId n\'est pas un UUID v4', async () => {
+  setup();
+  const res = await handler(event({ content: 'x', clientTaskId: 'abc' }));
+  expect(res.statusCode).toBe(400);
 });

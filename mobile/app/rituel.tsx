@@ -1,37 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert,
-  TextInput, KeyboardAvoidingView, Platform, Animated,
 } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  BilanTask, CaptureResult, Signal,
-  computeRituelDemain, confirmPriorities, deleteTask, fetchPrioritiesTomorrow,
+  BilanTask, Revue, Signal,
+  computeRituelDemain, confirmPriorities, fetchPrioritiesTomorrow,
   fetchRituelBilan, logEvent, markTaskComplete,
 } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { setPendingRoute } from '../lib/notificationRouting';
-import { enqueueTask, flushQueue, readQueue, removeQueued, subscribeQueue } from '../lib/captureQueue';
-import { useDictation } from '../lib/useDictation';
-import { categoryLabel, formatLocalDate } from '../lib/labels';
-import { ProfilBadge } from '../lib/profils';
+import { formatLocalDate } from '../lib/labels';
 import PremiumGate from '../components/PremiumGate';
 import SignalCard, { SIGNAL_STYLES } from '../components/SignalCard';
+import CaptureBurst from '../components/CaptureBurst';
+import RevueSemaine from '../components/RevueSemaine';
 
 type Step = 1 | 2 | 3;
 type Source = 'notification' | 'sms' | 'bouton';
 
 const SOURCES: Source[] = ['notification', 'sms', 'bouton'];
-const SUGGESTIONS = [
-  'Une tâche qui attend ?',
-  'Une idée de projet ?',
-  'Un appel à passer ?',
-  'Une chose qui te trotte dans la tête ?',
-];
-const SUGGESTION_INTERVAL_MS = 3000;
-const RETRY_INTERVAL_MS      = 10_000;
-const FLUSH_WAIT_MS          = 3000;
 const DEMAIN_TIMEOUT_MS      = 15_000;
 
 function close(to: Href = '/(tabs)') {
@@ -41,7 +30,7 @@ function close(to: Href = '/(tabs)') {
 
 // ─── Barre de progression ─────────────────────────────────────────────────────
 
-function Progress({ step, onClose }: { step: Step; onClose: () => void }) {
+function Progress({ step, onClose, revue }: { step: Step; onClose: () => void; revue?: boolean }) {
   return (
     <View style={styles.progressRow}>
       <View style={styles.progressBar}>
@@ -49,7 +38,7 @@ function Progress({ step, onClose }: { step: Step; onClose: () => void }) {
           <View key={i} style={[styles.progressSeg, i <= step && styles.progressSegOn]} />
         ))}
       </View>
-      <Text style={styles.progressLabel}>{step}/3</Text>
+      <Text style={styles.progressLabel}>{revue && step === 1 ? 'Revue' : `${step}/3`}</Text>
       <TouchableOpacity onPress={onClose} hitSlop={12} accessibilityLabel="Fermer le rituel">
         <Text style={styles.closeBtn}>✕</Text>
       </TouchableOpacity>
@@ -59,10 +48,12 @@ function Progress({ step, onClose }: { step: Step; onClose: () => void }) {
 
 // ─── Étape 1 — Bilan ──────────────────────────────────────────────────────────
 
-function StepBilan({ onNext, onSkip, onCompletedChange }: {
+function StepBilan({ onNext, onSkip, onCompletedChange, onRevue }: {
   onNext: () => void;
   onSkip: () => void;
   onCompletedChange: (count: number) => void;
+  /** Jour de revue (1.5.0) : la revue de la semaine remplace le bilan. */
+  onRevue: (active: boolean) => void;
 }) {
   const [loading,  setLoading]  = useState(true);
   const [error,    setError]    = useState(false);
@@ -71,6 +62,7 @@ function StepBilan({ onNext, onSkip, onCompletedChange }: {
   const [initial,  setInitial]  = useState<Record<string, boolean>>({});
   const [hasSignaux, setHasSignaux] = useState(false);
   const [nbPriorites, setNbPriorites] = useState(0);
+  const [revue, setRevue] = useState<Revue | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -84,6 +76,8 @@ function StepBilan({ onNext, onSkip, onCompletedChange }: {
         setInitial(init);
         setHasSignaux(res.hasSignaux);
         setNbPriorites(res.priorites.length);
+        setRevue(res.revue ?? null);
+        onRevue(!!res.revue);
       })
       .catch(() => setError(true))
       .finally(() => setLoading(false));
@@ -117,6 +111,8 @@ function StepBilan({ onNext, onSkip, onCompletedChange }: {
   }
 
   if (loading) return <ActivityIndicator color="#6c63ff" style={{ marginTop: 60 }} />;
+
+  if (revue) return <RevueSemaine revue={revue} onDone={onNext} onSkip={onSkip} />;
 
   if (error) {
     return (
@@ -174,192 +170,6 @@ function StepBilan({ onNext, onSkip, onCompletedChange }: {
         </>
       )}
     </>
-  );
-}
-
-// ─── Étape 2 — Capture en rafale ──────────────────────────────────────────────
-
-interface Captured {
-  clientTaskId: string;
-  content: string;
-  status: 'sending' | 'queued' | 'sent';
-  result?: CaptureResult;
-}
-
-function RotatingSuggestion() {
-  const [index, setIndex] = useState(0);
-  const opacity = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      Animated.timing(opacity, { toValue: 0, duration: 250, useNativeDriver: true }).start(() => {
-        setIndex(i => (i + 1) % SUGGESTIONS.length);
-        Animated.timing(opacity, { toValue: 1, duration: 250, useNativeDriver: true }).start();
-      });
-    }, SUGGESTION_INTERVAL_MS);
-    return () => clearInterval(id);
-  }, []);
-
-  return <Animated.Text style={[styles.subtitle, { opacity }]}>{SUGGESTIONS[index]}</Animated.Text>;
-}
-
-function StepCapture({ onNext, onSkip, onCapturedChange }: {
-  onNext: () => void;
-  onSkip: () => void;
-  onCapturedChange: (count: number) => void;
-}) {
-  const [input,    setInput]    = useState('');
-  const [captured, setCaptured] = useState<Captured[]>([]);
-  const [leaving,  setLeaving]  = useState(false);
-  // Supprimées par l'utilisateur pendant leur envoi : à effacer côté serveur dès leur arrivée.
-  const deletedInFlight = useRef(new Set<string>());
-
-  const { listening, transcript, start, stop } = useDictation(text => {
-    setInput(prev => (prev.trim() ? `${prev.trim()} ${text}` : text));
-  });
-
-  useEffect(() => { onCapturedChange(captured.length); }, [captured.length]);
-
-  const markQueued = useCallback(async () => {
-    const pending = new Set((await readQueue()).map(t => t.clientTaskId));
-    setCaptured(prev => prev.map(c => (c.status === 'sending' && pending.has(c.clientTaskId) ? { ...c, status: 'queued' } : c)));
-  }, []);
-
-  const flush = useCallback(async () => {
-    await flushQueue();
-    await markQueued();
-  }, [markQueued]);
-
-  useEffect(() => {
-    // Tâches restées en file d'une session précédente (hors ligne).
-    readQueue().then(queue => {
-      if (queue.length === 0) return;
-      setCaptured(prev => [
-        ...queue.filter(q => !prev.some(c => c.clientTaskId === q.clientTaskId))
-          .map(q => ({ clientTaskId: q.clientTaskId, content: q.content, status: 'queued' as const })),
-        ...prev,
-      ]);
-      flush();
-    });
-
-    const unsubscribe = subscribeQueue(e => {
-      if (e.type === 'sent') {
-        if (deletedInFlight.current.has(e.clientTaskId)) {
-          deletedInFlight.current.delete(e.clientTaskId);
-          deleteTask(e.result.taskId).catch(() => {});
-          return;
-        }
-        setCaptured(prev => prev.map(c => (c.clientTaskId === e.clientTaskId ? { ...c, status: 'sent', result: e.result } : c)));
-      } else if (e.type === 'dropped') {
-        setCaptured(prev => prev.filter(c => c.clientTaskId !== e.clientTaskId));
-        Alert.alert('Tâche non enregistrée', e.error);
-      }
-    });
-    const retry = setInterval(flush, RETRY_INTERVAL_MS);
-    return () => { unsubscribe(); clearInterval(retry); };
-  }, [flush]);
-
-  async function add() {
-    const content = input.trim();
-    if (!content) return;
-    setInput('');
-    const task = await enqueueTask(content);
-    setCaptured(prev => [...prev, { clientTaskId: task.clientTaskId, content, status: 'sending' }]);
-    flush();
-  }
-
-  async function remove(item: Captured) {
-    setCaptured(prev => prev.filter(c => c.clientTaskId !== item.clientTaskId));
-    if (item.status === 'sent' && item.result) {
-      try {
-        await deleteTask(item.result.taskId);
-      } catch (e: any) {
-        setCaptured(prev => [...prev, item]);
-        Alert.alert('Erreur', e.message ?? 'Suppression impossible');
-      }
-      return;
-    }
-    deletedInFlight.current.add(item.clientTaskId);
-    await removeQueued(item.clientTaskId);
-  }
-
-  async function done() {
-    setLeaving(true);
-    if (input.trim()) await add();
-    // Les tâches encore en file partiront plus tard ; on n'attend pas au-delà de 3 s.
-    await Promise.race([flush(), new Promise(r => setTimeout(r, FLUSH_WAIT_MS))]);
-    onNext();
-  }
-
-  const queuedCount = captured.filter(c => c.status === 'queued').length;
-
-  return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={60}>
-      <Text style={styles.title}>Qu'as-tu en tête ?</Text>
-      <RotatingSuggestion />
-
-      <View style={styles.inputRow}>
-        <TouchableOpacity
-          style={[styles.micSmall, listening && styles.micSmallActive]}
-          onPress={listening ? stop : start}
-          accessibilityLabel={listening ? 'Arrêter la dictée' : 'Dicter une tâche'}
-        >
-          <Text style={styles.micSmallIcon}>{listening ? '⏹' : '🎙'}</Text>
-        </TouchableOpacity>
-        <TextInput
-          style={styles.input}
-          value={listening ? transcript : input}
-          onChangeText={setInput}
-          editable={!listening}
-          placeholder={listening ? 'Parle maintenant…' : 'Écris ou dicte une tâche…'}
-          placeholderTextColor="#666"
-          returnKeyType="done"
-          blurOnSubmit={false}
-          onSubmitEditing={add}
-          multiline
-        />
-        <TouchableOpacity style={[styles.addBtn, !input.trim() && styles.btnDisabled]} onPress={add} disabled={!input.trim() || listening}>
-          <Text style={styles.btnText}>Ajouter</Text>
-        </TouchableOpacity>
-      </View>
-
-      {queuedCount > 0 && (
-        <View style={styles.offlineBanner}>
-          <Text style={styles.offlineText}>
-            📡 {queuedCount} tâche{queuedCount > 1 ? 's' : ''} {queuedCount > 1 ? 'seront envoyées' : 'sera envoyée'} dès que possible
-          </Text>
-        </View>
-      )}
-
-      <ScrollView style={styles.flex} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
-        {captured.length > 0 && <Text style={styles.sectionLabel}>Capturé ce soir</Text>}
-        {captured.map(c => (
-          <View key={c.clientTaskId} style={styles.capturedRow}>
-            <View style={styles.flex}>
-              <Text style={styles.taskText}>{c.content}</Text>
-              <View style={styles.badges}>
-                {c.status === 'sending' && <Text style={styles.statusText}>envoi…</Text>}
-                {c.status === 'queued' && <Text style={[styles.statusText, styles.statusQueued]}>hors ligne · en attente</Text>}
-                {c.status === 'sent' && c.result && (
-                  <>
-                    <Text style={styles.badge}>{categoryLabel(c.result.category)}</Text>
-                    <ProfilBadge profilId={c.result.profilLie} style={[styles.badge, styles.badgeProfil]} />
-                  </>
-                )}
-              </View>
-            </View>
-            <TouchableOpacity onPress={() => remove(c)} hitSlop={10} accessibilityLabel="Supprimer cette tâche">
-              <Text style={styles.trash}>🗑</Text>
-            </TouchableOpacity>
-          </View>
-        ))}
-      </ScrollView>
-
-      <TouchableOpacity style={styles.btn} onPress={done} disabled={leaving}>
-        {leaving ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>J'ai tout vidé</Text>}
-      </TouchableOpacity>
-      <TouchableOpacity onPress={onSkip} disabled={leaving}><Text style={styles.skip}>Passer</Text></TouchableOpacity>
-    </KeyboardAvoidingView>
   );
 }
 
@@ -426,6 +236,7 @@ function StepDemain({ onFinish }: { onFinish: () => void }) {
 
 function RitualScreen({ source }: { source: Source }) {
   const [step, setStep] = useState<Step>(1);
+  const [revue, setRevue] = useState(false);
   const startedAt  = useRef(Date.now());
   const completed  = useRef(0);
   const capturedN  = useRef(0);
@@ -469,13 +280,13 @@ function RitualScreen({ source }: { source: Source }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Progress step={step} onClose={abandon} />
+      <Progress step={step} onClose={abandon} revue={revue} />
       <View style={styles.body}>
         {step === 1 && (
-          <StepBilan onNext={() => next(1)} onSkip={() => skip(1)} onCompletedChange={n => { completed.current = n; }} />
+          <StepBilan onNext={() => next(1)} onSkip={() => skip(1)} onCompletedChange={n => { completed.current = n; }} onRevue={setRevue} />
         )}
         {step === 2 && (
-          <StepCapture onNext={() => next(2)} onSkip={() => skip(2)} onCapturedChange={n => { capturedN.current = n; }} />
+          <CaptureBurst onNext={() => next(2)} onSkip={() => skip(2)} onCapturedChange={n => { capturedN.current = n; }} />
         )}
         {step === 3 && <StepDemain onFinish={finish} />}
       </View>

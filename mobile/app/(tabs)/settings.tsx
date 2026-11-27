@@ -8,13 +8,13 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuth } from '../../lib/auth';
-import { fetchProfils, deleteProfil, createProfils, updateContrainte, Profil, fetchMe, updateMe, deleteAccount, logEvent, syncSubscription } from '../../lib/api';
+import { fetchMe, updateMe, deleteAccount, logEvent, syncSubscription } from '../../lib/api';
 import { usePremium } from '../../lib/premium';
 import { hasActivePremium, openManageSubscriptions, premiumEntitlement, restore, STORE_NAME } from '../../lib/purchases';
 import { subscriptionStatusLabel } from '../../lib/paywallText';
+import RealisationsSection from '../../components/RealisationsSection';
 
 const E164_RE = /^\+[1-9]\d{7,14}$/;
-const MAX_PROFILS_ACTIFS = 2;
 
 function hhmmToDate(hhmm: string): Date {
   const [h, m] = hhmm.split(':').map(Number);
@@ -38,8 +38,6 @@ export default function SettingsScreen() {
   const subStatus   = subscriptionStatusLabel(entitlement, server);
   // Abonnement store qui se renouvelle : la suppression du compte ne l'annule pas.
   const storeSubscriptionRenews = !!entitlement?.isActive && entitlement.willRenew;
-  const [profils,       setProfils]       = useState<Profil[]>([]);
-  const [profilsLoading, setProfilsLoading] = useState<string | null>(null);
 
   const [heureNotifMatin,        setHeureNotifMatin]        = useState('08:00');
   const [heureNotifSoir,         setHeureNotifSoir]         = useState('21:00');
@@ -52,19 +50,10 @@ export default function SettingsScreen() {
   const [notifMidiActive,         setNotifMidiActive]         = useState(true);
   const [notifSoirActive,         setNotifSoirActive]         = useState(true);
   const [notifConfirmationActive, setNotifConfirmationActive] = useState(true);
-  const [showAddObjectif,        setShowAddObjectif]        = useState(false);
-  const [newObjectifNom,         setNewObjectifNom]         = useState('');
-  const [addingObjectif,         setAddingObjectif]         = useState(false);
-  const [editingContrainte,      setEditingContrainte]      = useState<Profil | null>(null);
-  const [contrainteText,         setContrainteText]         = useState('');
-  const [savingContrainte,       setSavingContrainte]       = useState(false);
   const [deletingAccount,        setDeletingAccount]        = useState(false);
-
-  const profilsActifsCount = profils.length;
 
   useFocusEffect(useCallback(() => {
     refreshPremium();
-    fetchProfils().then(res => setProfils(res.profils)).catch(() => {});
     fetchMe().then(me => {
       setHeureNotifMatin(me.heureNotifMatin);
       setHeureNotifSoir(me.heureNotifSoir);
@@ -107,72 +96,6 @@ export default function SettingsScreen() {
       Alert.alert('Erreur', e.message);
     } finally {
       setSavingSchedule(false);
-    }
-  }
-
-  function confirmDeleteProfil(profil: Profil) {
-    const nom = profil.nom || profil.objectifEmotionnel || profil.profilId;
-    Alert.alert(
-      'Supprimer cette réalisation ?',
-      `"${nom}" sera supprimée définitivement. Les tâches déjà créées ne seront pas affectées.`,
-      [
-        { text: 'Annuler', style: 'cancel' },
-        { text: 'Supprimer', style: 'destructive', onPress: () => handleDeleteProfil(profil) },
-      ],
-    );
-  }
-
-  async function handleDeleteProfil(profil: Profil) {
-    setProfilsLoading(profil.profilId);
-    try {
-      await deleteProfil(profil.profilId);
-      setProfils(prev => prev.filter(p => p.profilId !== profil.profilId));
-    } catch (e: any) {
-      Alert.alert('Erreur', e.message);
-    } finally {
-      setProfilsLoading(null);
-    }
-  }
-
-  function openEditContrainte(profil: Profil) {
-    setEditingContrainte(profil);
-    setContrainteText(profil.contrainte ?? '');
-  }
-
-  async function handleSaveContrainte() {
-    if (!editingContrainte) return;
-    setSavingContrainte(true);
-    try {
-      const trimmed = contrainteText.trim();
-      await updateContrainte(editingContrainte.profilId, trimmed);
-      setProfils(prev => prev.map(p => p.profilId === editingContrainte.profilId
-        ? { ...p, contrainte: trimmed || undefined, contrainteDate: new Date().toISOString(), besoinConfirmationContrainte: false }
-        : p));
-      setEditingContrainte(null);
-    } catch (e: any) {
-      Alert.alert('Erreur', e.message);
-    } finally {
-      setSavingContrainte(false);
-    }
-  }
-
-  async function handleAddObjectif() {
-    const nom = newObjectifNom.trim();
-    if (!nom) return;
-    setAddingObjectif(true);
-    try {
-      const hadNone = profils.length === 0;
-      await createProfils([{ nom }]);
-      const res = await fetchProfils();
-      setProfils(res.profils);
-      setNewObjectifNom('');
-      setShowAddObjectif(false);
-      // Première réalisation créée hors onboarding : moment du paywall.
-      if (hadNone && !isPremium) openPaywall('onboarding');
-    } catch (e: any) {
-      Alert.alert('Erreur', e.message);
-    } finally {
-      setAddingObjectif(false);
     }
   }
 
@@ -379,53 +302,8 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Réalisations */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Réalisations</Text>
-          {profils.length === 0 ? (
-            <View style={styles.row}>
-              <Text style={styles.hint}>Aucune réalisation — capture des tâches pour en créer une plus tard.</Text>
-            </View>
-          ) : (
-            profils.map(profil => (
-              <View style={styles.objectifRow} key={profil.profilId}>
-                <View style={styles.objectifRowMain}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.label}>{profil.nom || profil.objectifEmotionnel || profil.profilId}</Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => confirmDeleteProfil(profil)}
-                    disabled={profilsLoading === profil.profilId}
-                  >
-                    {profilsLoading === profil.profilId
-                      ? <ActivityIndicator color="#f87171" size="small" />
-                      : <Text style={styles.deleteObjectifBtn}>Supprimer</Text>
-                    }
-                  </TouchableOpacity>
-                </View>
-                <View style={styles.contrainteRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.contrainteHint}>
-                      {profil.contrainte ? profil.contrainte : 'Aucune contrainte renseignée'}
-                    </Text>
-                  </View>
-                  <TouchableOpacity onPress={() => openEditContrainte(profil)}>
-                    <Text style={styles.editContrainteBtn}>Modifier</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ))
-          )}
-          {profilsActifsCount < MAX_PROFILS_ACTIFS ? (
-            <TouchableOpacity style={styles.addObjectifBtn} onPress={() => setShowAddObjectif(true)}>
-              <Text style={styles.addObjectifBtnText}>+ Ajouter une réalisation</Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={styles.row}>
-              <Text style={styles.hint}>Maximum de 2 réalisations actives atteint</Text>
-            </View>
-          )}
-        </View>
+        {/* Réalisations (1.5.0) */}
+        <RealisationsSection />
 
         {/* Notifications — en lecture seule sans Premium (rappels non envoyés côté serveur) */}
         {!isPremium && (
@@ -604,87 +482,6 @@ export default function SettingsScreen() {
 
       </ScrollView>
 
-      <Modal
-        visible={showAddObjectif}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowAddObjectif(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Ajouter une réalisation</Text>
-            <TextInput
-              style={styles.input}
-              value={newObjectifNom}
-              onChangeText={setNewObjectifNom}
-              placeholder="Ex. Achat maison"
-              placeholderTextColor="#666"
-              autoFocus
-              returnKeyType="done"
-            />
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.modalCancelBtn}
-                onPress={() => { setShowAddObjectif(false); setNewObjectifNom(''); }}
-                disabled={addingObjectif}
-              >
-                <Text style={styles.modalCancelText}>Annuler</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalConfirmBtn, !newObjectifNom.trim() && styles.saveBtnDisabled]}
-                onPress={handleAddObjectif}
-                disabled={!newObjectifNom.trim() || addingObjectif}
-              >
-                {addingObjectif
-                  ? <ActivityIndicator color="#fff" />
-                  : <Text style={styles.modalConfirmText}>Ajouter</Text>
-                }
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={!!editingContrainte}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setEditingContrainte(null)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Contrainte actuelle</Text>
-            <TextInput
-              style={[styles.input, styles.contrainteModalInput]}
-              value={contrainteText}
-              onChangeText={setContrainteText}
-              placeholder="Ex. Cote de crédit trop basse pour obtenir un financement"
-              placeholderTextColor="#666"
-              multiline
-              autoFocus
-            />
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.modalCancelBtn}
-                onPress={() => setEditingContrainte(null)}
-                disabled={savingContrainte}
-              >
-                <Text style={styles.modalCancelText}>Annuler</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalConfirmBtn}
-                onPress={handleSaveContrainte}
-                disabled={savingContrainte}
-              >
-                {savingContrainte
-                  ? <ActivityIndicator color="#fff" />
-                  : <Text style={styles.modalConfirmText}>Enregistrer</Text>
-                }
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

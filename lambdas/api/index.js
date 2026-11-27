@@ -10,6 +10,8 @@ const { v4: uuidv4 }                                                  = require(
 // for the same pattern between push-morning/push-evening).
 const { generateSuggestions }                                         = require('./generateSuggestions');
 const { isPremium, premiumView }                                      = require('./premium');
+const { createGoals, ONBOARDING_STEPS, TABLE_CLARIFICATIONS }          = require('./goals');
+const { contexteLocal }                                               = require('./goalContext');
 
 const REGION            = process.env.DYNAMODB_REGION       || 'us-east-1';
 const TABLE_TASKS       = process.env.TABLE_TASKS           || 'discipline_tasks';
@@ -23,7 +25,6 @@ const TABLE_MAGIC_TOKENS   = process.env.TABLE_MAGIC_TOKENS   || 'discipline_mag
 const CERCLE_EVENTS_LIMIT = 20;
 const JWT_SECRET        = process.env.DISCIPLINE_JWT_SECRET;
 const SOIR_LAMBDA_NAME  = process.env.SOIR_LAMBDA_NAME     || 'discipline-pilotage-soir';
-const MAX_PROFILS_ACTIFS = 2;
 
 const ddb    = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }));
 const lambda = new LambdaClient({ region: REGION });
@@ -132,40 +133,105 @@ async function handlePatchTask(event, userId) {
     return respond(400, { error: 'Corps JSON invalide' });
   }
 
-  const { statut } = body;
-  if (!statut || !['en_cours', 'complete'].includes(statut)) {
+  // 1.5.0 : en plus du statut, le texte, l'échéance et la réalisation liée
+  // sont modifiables (toutes les tâches, y compris celles de l'onboarding).
+  const { statut, content, deadline, profilLie } = body;
+  if (statut !== undefined && !['en_cours', 'complete'].includes(statut)) {
     return respond(400, { error: 'statut doit être "en_cours" ou "complete"' });
   }
+  if (content !== undefined && !(typeof content === 'string' && content.trim().length > 0 && content.length <= 500)) {
+    return respond(400, { error: 'content doit être une chaîne non vide (500 caractères maximum)' });
+  }
+  if (deadline !== undefined && deadline !== null && !(typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline))) {
+    return respond(400, { error: 'deadline doit être AAAA-MM-JJ ou null' });
+  }
+  if (profilLie !== undefined && profilLie !== null && typeof profilLie !== 'string') {
+    return respond(400, { error: 'profilLie doit être un identifiant de réalisation ou null' });
+  }
+  if (statut === undefined && content === undefined && deadline === undefined && profilLie === undefined) {
+    return respond(400, { error: 'statut, content, deadline ou profilLie requis' });
+  }
+  if (typeof profilLie === 'string') {
+    const p = await ddb.send(new GetCommand({ TableName: TABLE_PROFILS, Key: { userId, profilId: profilLie } }));
+    if (!p.Item) return respond(400, { error: 'Réalisation inconnue' });
+  }
+  // Nouvelle échéance : jamais dans le passé (une échéance passée inchangée reste acceptée).
+  if (typeof deadline === 'string' && deadline < getLocalDateString(await getUserTimezone(userId))) {
+    const current = await ddb.send(new GetCommand({ TableName: TABLE_TASKS, Key: { userId, taskId } }));
+    if ((current.Item?.deadline || '').slice(0, 10) !== deadline) {
+      return respond(400, { error: 'Échéance déjà passée', code: 'deadline_passee' });
+    }
+  }
 
-  const dateCompletion = statut === 'complete' ? new Date().toISOString() : null;
+  const set = [];
+  const names = { '#s': 'statut' };
+  const values = { ':uid': userId };
+  let dateCompletion;
+  if (statut !== undefined) {
+    dateCompletion = statut === 'complete' ? new Date().toISOString() : null;
+    set.push('#s = :statut', 'dateCompletion = :dc');
+    Object.assign(values, { ':statut': statut, ':dc': dateCompletion });
+    // Clearing reconduire on completion stops the task from being forced
+    // back as a top-priority signal on a later reactivation (see
+    // lambdas/pilotage-soir/index.js getActiveTasks / computeSignaux.js).
+    if (statut === 'complete') { set.push('reconduire = :false'); values[':false'] = false; }
+  }
+  if (content !== undefined)   { set.push('#c = :content'); names['#c'] = 'content'; values[':content'] = content.trim(); }
+  if (deadline !== undefined)  { set.push('deadline = :deadline'); values[':deadline'] = deadline; }
+  if (profilLie !== undefined) { set.push('profilLie = :pl'); values[':pl'] = profilLie; }
 
-  // Clearing reconduire on completion stops the task from being forced
-  // back as a top-priority signal on a later reactivation (see
-  // lambdas/pilotage-soir/index.js getActiveTasks / computeSignaux.js).
-  const updateExpression = statut === 'complete'
-    ? 'SET #s = :statut, dateCompletion = :dc, reconduire = :false'
-    : 'SET #s = :statut, dateCompletion = :dc';
-
-  await ddb.send(new UpdateCommand({
-    TableName: TABLE_TASKS,
-    Key: { userId, taskId },
-    UpdateExpression: updateExpression,
-    ConditionExpression: 'userId = :uid',
-    ExpressionAttributeNames: { '#s': 'statut' },
-    ExpressionAttributeValues: {
-      ':statut': statut, ':dc': dateCompletion, ':uid': userId,
-      ...(statut === 'complete' ? { ':false': false } : {}),
-    },
-  }));
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE_TASKS,
+      Key: { userId, taskId },
+      UpdateExpression: `SET ${set.join(', ')}`,
+      ConditionExpression: 'userId = :uid',
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+    }));
+  } catch (e) {
+    if (e.name === 'ConditionalCheckFailedException') return respond(404, { error: 'Tâche introuvable' });
+    throw e;
+  }
 
   if (statut === 'complete') {
     await removeFromTodaySignaux(userId, taskId).catch(e => {
       console.error('removeFromTodaySignaux error:', e);
     });
   }
+  // Tâche modifiée présente dans les priorités du jour ou de demain : la carte suit.
+  if (content !== undefined || profilLie !== undefined) {
+    const timezone = await getUserTimezone(userId);
+    for (const dayOffset of [0, 1]) {
+      await updateInSignaux(userId, getLocalDateString(timezone, dayOffset), taskId, {
+        ...(content !== undefined ? { content: content.trim() } : {}),
+        ...(profilLie !== undefined ? { profilLie } : {}),
+      }).catch(e => console.error('updateInSignaux error:', e));
+    }
+  }
   await touchTasksUpdatedAt(userId);
 
-  return respond(200, { success: true, taskId, statut, dateCompletion });
+  return respond(200, {
+    success: true, taskId,
+    ...(statut !== undefined ? { statut, dateCompletion } : {}),
+    ...(content !== undefined ? { content: content.trim() } : {}),
+    ...(deadline !== undefined ? { deadline } : {}),
+    ...(profilLie !== undefined ? { profilLie } : {}),
+  });
+}
+
+async function updateInSignaux(userId, date, taskId, patch) {
+  const res = await ddb.send(new GetCommand({ TableName: TABLE_SIGNAUX, Key: { userId, date } }));
+  if (!res.Item) return;
+  const apply = list => (Array.isArray(list) ? list.map(s => (s.taskId === taskId ? { ...s, ...patch } : s)) : list);
+  const signaux = apply(res.Item.signaux);
+  if (JSON.stringify(signaux) === JSON.stringify(res.Item.signaux)) return;
+  await ddb.send(new UpdateCommand({
+    TableName: TABLE_SIGNAUX,
+    Key: { userId, date },
+    UpdateExpression: 'SET signaux = :s, signauxInitiaux = :i',
+    ExpressionAttributeValues: { ':s': signaux, ':i': apply(res.Item.signauxInitiaux || res.Item.signaux) },
+  }));
 }
 
 // Lu par push-evening : les priorités calculées par le rituel ne sont
@@ -293,6 +359,7 @@ async function handleRecalculate(userId) {
     }));
   }
 
+  await goals.recordRecalcul(userId).catch(e => console.error('recordRecalcul error:', e.name));
   return respond(200, { success: true, signaux: result.signaux || [] });
 }
 
@@ -509,6 +576,7 @@ async function handleDeleteMe(userId) {
   deleted.profils     = await batchDelete(TABLE_PROFILS,     await queryAllKeys(TABLE_PROFILS,     userId, 'profilId'));
   deleted.signaux     = await batchDelete(TABLE_SIGNAUX,     await queryAllKeys(TABLE_SIGNAUX,     userId, 'date'));
   deleted.suggestions = await batchDelete(TABLE_SUGGESTIONS, await queryAllKeys(TABLE_SUGGESTIONS, userId, 'suggestionId'));
+  deleted.clarifications = await batchDelete(TABLE_CLARIFICATIONS, await queryAllKeys(TABLE_CLARIFICATIONS, userId, 'clarificationId'));
   deleted.confirmTokens = await batchDelete(TABLE_CONFIRM_TOKENS, await scanAllKeys(TABLE_CONFIRM_TOKENS, 'userId', userId));
   deleted.magicTokens   = email
     ? await batchDelete(TABLE_MAGIC_TOKENS, await scanAllKeys(TABLE_MAGIC_TOKENS, 'email', email))
@@ -569,6 +637,9 @@ async function handleGetMe(userId) {
     notifMidiActive:         user.notifMidiActive         !== false,
     notifSoirActive:         user.notifSoirActive         !== false,
     notifConfirmationActive: user.notifConfirmationActive !== false,
+    // 1.5.0 — absent = onboarding terminé (comptes antérieurs).
+    onboardingStep:          ONBOARDING_STEPS.includes(user.onboardingStep) ? user.onboardingStep : 'termine',
+    jourRevue:               Number.isInteger(user.jourRevue) ? user.jourRevue : 0,
     premium:                 premiumView(user),
   });
 }
@@ -586,7 +657,15 @@ async function handlePatchMe(event, userId) {
   const {
     heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber,
     notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
+    onboardingStep, jourRevue,
   } = body;
+
+  if (onboardingStep !== undefined && !ONBOARDING_STEPS.includes(onboardingStep)) {
+    return respond(400, { error: `onboardingStep : ${ONBOARDING_STEPS.join(', ')}` });
+  }
+  if (jourRevue !== undefined && !(Number.isInteger(jourRevue) && jourRevue >= 0 && jourRevue <= 6)) {
+    return respond(400, { error: 'jourRevue doit être un entier de 0 (dimanche) à 6' });
+  }
 
   for (const [key, val] of Object.entries({ heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal })) {
     if (val !== undefined && !HHMM_RE.test(val)) {
@@ -605,6 +684,8 @@ async function handlePatchMe(event, userId) {
   const fields = {
     heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber,
     notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
+    onboardingStep, jourRevue,
+    ...(onboardingStep === 'termine' ? { onboardingCompletedAt: new Date().toISOString() } : {}),
   };
   const setExpr = [];
   const exprValues = {};
@@ -735,7 +816,8 @@ function bilanTask(t) {
 // GET /rituel/bilan — étape 1 : priorités du jour (y compris celles déjà
 // terminées), autres tâches du jour en cours, tâches terminées aujourd'hui.
 async function handleGetRituelBilan(userId) {
-  const timezone      = await getUserTimezone(userId);
+  const user          = await getUserItem(userId);
+  const timezone      = user?.timezone || DEFAULT_TIMEZONE;
   const { bilanDate } = rituelDays(timezone);
 
   const [sigRes, tasks] = await Promise.all([
@@ -767,7 +849,13 @@ async function handleGetRituelBilan(userId) {
   }
   autres.sort((a, b) => (byId.get(a.taskId).createdAt || '').localeCompare(byId.get(b.taskId).createdAt || ''));
 
-  return respond(200, { date: bilanDate, hasSignaux: !!item && initiaux.length > 0, priorites, autres });
+  // 1.5.0 : le jour de revue (dimanche par défaut), le rituel devient la revue de la semaine.
+  const revue = user ? await goals.revueFor(user, bilanDate, tasks, timezone).catch(e => {
+    console.error('revueFor error:', e);
+    return null;
+  }) : null;
+
+  return respond(200, { date: bilanDate, hasSignaux: !!item && initiaux.length > 0, priorites, autres, revue });
 }
 
 // POST /rituel/demain — étape 3 : recalcule les priorités du lendemain en
@@ -829,105 +917,9 @@ async function getProfils(userId) {
 // ─── GET /profils ─────────────────────────────────────────────────────────────
 
 async function handleGetProfils(userId) {
-  const profils = await getProfils(userId);
+  const profils = (await getProfils(userId)).map(goals.publicProfil);
   profils.sort((a, b) => (a.priorite ?? 99) - (b.priorite ?? 99));
   return respond(200, { profils });
-}
-
-// ─── POST /profils ────────────────────────────────────────────────────────────
-
-async function handleCreateProfils(event, userId) {
-  let body = {};
-  try {
-    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
-  } catch {
-    return respond(400, { error: 'Corps JSON invalide' });
-  }
-
-  const { profils: nouveaux } = body;
-  if (!Array.isArray(nouveaux) || nouveaux.length === 0) {
-    return respond(400, { error: 'profils (tableau non vide) requis' });
-  }
-  if (nouveaux.some(p => !p || !String(p.nom || '').trim())) {
-    return respond(400, { error: 'Chaque profil doit avoir un "nom" non vide' });
-  }
-
-  const existants     = await getProfils(userId);
-  const existantsActifs = existants.filter(p => p.actif);
-
-  if (existantsActifs.length + nouveaux.length > MAX_PROFILS_ACTIFS) {
-    return respond(400, {
-      error: `Max ${MAX_PROFILS_ACTIFS} profils actifs autorisés. ${existantsActifs.length} déjà actif(s), ${nouveaux.length} demandé(s).`,
-    });
-  }
-
-  let nextPriorite = existantsActifs.reduce((max, p) => Math.max(max, p.priorite || 0), 0) + 1;
-  const now = new Date().toISOString();
-
-  const items = nouveaux.map(p => {
-    const nom        = String(p.nom).trim();
-    const profilId   = (p.profilId && String(p.profilId).trim()) || slugify(nom) || `profil_${Date.now()}`;
-    const contrainte = String(p.contrainte || '').trim();
-    const item = {
-      userId,
-      profilId,
-      nom,
-      objectifEmotionnel: nom,
-      actif:          true,
-      nonNegociables: [],
-      priorite:       nextPriorite++,
-      createdAt:      now,
-    };
-    if (contrainte) {
-      item.contrainte     = contrainte;
-      item.contrainteDate = now;
-    }
-    return item;
-  });
-
-  for (const item of items) {
-    await ddb.send(new PutCommand({ TableName: TABLE_PROFILS, Item: item }));
-  }
-
-  return respond(200, { success: true, profils: items });
-}
-
-// ─── PATCH /profils/:profilId ─────────────────────────────────────────────────
-
-async function handlePatchProfil(event, userId) {
-  const path     = event.path || event.rawPath || '';
-  const profilId = path.split('/').filter(Boolean).pop();
-  if (!profilId) return respond(400, { error: 'profilId requis' });
-
-  let body = {};
-  try {
-    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
-  } catch {
-    return respond(400, { error: 'Corps JSON invalide' });
-  }
-
-  const { actif } = body;
-  if (typeof actif !== 'boolean') {
-    return respond(400, { error: 'actif (booléen) requis' });
-  }
-
-  if (actif) {
-    const existants = await getProfils(userId);
-    const actifsAutres = existants.filter(p => p.actif && p.profilId !== profilId);
-    if (actifsAutres.length >= MAX_PROFILS_ACTIFS) {
-      return respond(400, { error: `Max ${MAX_PROFILS_ACTIFS} profils actifs autorisés.` });
-    }
-  }
-
-  await ddb.send(new UpdateCommand({
-    TableName: TABLE_PROFILS,
-    Key: { userId, profilId },
-    ConditionExpression: 'userId = :uid',
-    UpdateExpression: 'SET actif = :a',
-    ExpressionAttributeValues: { ':a': actif, ':uid': userId },
-  }));
-
-  return respond(200, { success: true, profilId, actif });
 }
 
 // ─── DELETE /profils/:profilId ─────────────────────────────────────────────────
@@ -953,46 +945,6 @@ async function handleDeleteProfil(event, userId) {
   }
 
   return respond(200, { success: true, profilId });
-}
-
-// ─── PATCH /profils/:profilId/contrainte ───────────────────────────────────────
-
-async function handlePatchContrainte(event, userId) {
-  const path     = event.path || event.rawPath || '';
-  const segments = path.split('/').filter(Boolean);
-  const profilId = segments[segments.length - 2]; // .../profils/:profilId/contrainte
-  if (!profilId) return respond(400, { error: 'profilId requis' });
-
-  let body = {};
-  try {
-    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
-  } catch {
-    return respond(400, { error: 'Corps JSON invalide' });
-  }
-
-  const { contrainte } = body;
-  if (typeof contrainte !== 'string') {
-    return respond(400, { error: 'contrainte (chaîne, peut être vide) requise' });
-  }
-
-  const now = new Date().toISOString();
-
-  try {
-    await ddb.send(new UpdateCommand({
-      TableName: TABLE_PROFILS,
-      Key: { userId, profilId },
-      ConditionExpression: 'attribute_exists(userId)',
-      UpdateExpression: 'SET contrainte = :c, contrainteDate = :d, besoinConfirmationContrainte = :f',
-      ExpressionAttributeValues: { ':c': contrainte.trim(), ':d': now, ':f': false },
-    }));
-  } catch (e) {
-    if (e.name === 'ConditionalCheckFailedException') {
-      return respond(404, { error: 'Profil introuvable' });
-    }
-    throw e;
-  }
-
-  return respond(200, { success: true, profilId, contrainte: contrainte.trim(), contrainteDate: now });
 }
 
 // ─── Suggestions de tâches ──────────────────────────────────────────────────────
@@ -1051,7 +1003,7 @@ async function handleGenerateSuggestions(event, userId) {
 
   let suggestions;
   try {
-    suggestions = await generateSuggestions(profilRes.Item, tachesCompletees, suggestionsExistantes);
+    suggestions = await generateSuggestions(profilRes.Item, tachesCompletees, suggestionsExistantes, contexteLocal(await getUserTimezone(userId)));
   } catch (e) {
     console.error(`Erreur génération suggestions pour ${userId}/${profilId}:`, e);
     return respond(500, { error: 'Erreur lors de la génération des suggestions' });
@@ -1297,7 +1249,11 @@ const CLIENT_EVENTS = new Set([
   'paywall_viewed', 'restore',
   'ritual_opened', 'ritual_step_completed', 'ritual_skipped', 'ritual_completed',
   'tasks_captured_count', 'tasks_completed_count',
+  // 1.5.0
+  'onboarding_started', 'onboarding_completed', 'first_priorities_viewed',
+  'weekly_review_opened', 'weekly_review_completed',
 ]);
+const STEP_EVENTS = new Set(['ritual_step_completed', 'ritual_skipped']);
 const RITUAL_SOURCES = new Set(['notification', 'sms', 'bouton']);
 const COUNT_PROPS    = ['count', 'tasks_captured_count', 'tasks_completed_count'];
 
@@ -1322,16 +1278,30 @@ async function handleEvent(event, userId) {
   if (body.event === 'ritual_opened' && !RITUAL_SOURCES.has(clean.source)) {
     return respond(400, { error: 'source inconnue' });
   }
-  if (intBetween(props.step, 1, 3)) clean.step = props.step;
-  if ((body.event === 'ritual_step_completed' || body.event === 'ritual_skipped') && !clean.step) {
+  if (intBetween(props.step, 1, STEP_EVENTS.has(body.event) ? 3 : 5)) clean.step = props.step;
+  if (STEP_EVENTS.has(body.event) && !clean.step) {
     return respond(400, { error: 'step (1 à 3) requis' });
   }
   for (const k of COUNT_PROPS) if (intBetween(props[k], 0, 100)) clean[k] = props[k];
   if (intBetween(props.duree_s, 0, 3600)) clean.duree_s = props.duree_s;
 
   console.log(JSON.stringify({ type: 'analytics', event: body.event, userId, ts: new Date().toISOString(), origin: 'app', ...clean }));
+
+  // Journal du rituel (détection du décrochage) : jour du bilan terminé.
+  if (body.event === 'ritual_completed') {
+    const { bilanDate } = rituelDays(await getUserTimezone(userId));
+    await goals.recordRituel(userId, bilanDate, 'termine').catch(e => console.error('recordRituel error:', e.name));
+  }
   return respond(200, { success: true });
 }
+
+// ─── 1.5.0 : réalisations, entretien, onboarding, revue (lambdas/api/goals.js) ─
+
+const goals = createGoals({
+  ddb, respond,
+  tables: { TABLE_PROFILS, TABLE_USERS, TABLE_TASKS, TABLE_SIGNAUX },
+  getProfils, getUserItem, isPremium, slugify, getLocalDateString, rituelDays, localDateOf, getAllTasks, touchTasksUpdatedAt,
+});
 
 // ─── Router ───────────────────────────────────────────────────────────────────
 
@@ -1359,10 +1329,18 @@ exports.handler = async (event) => {
   if (method === 'POST' && path.endsWith('/push/unregister'))        return handlePushUnregister(event, userId);
   if (method === 'DELETE' && path.endsWith('/users/me'))             return handleDeleteMe(userId);
   if (method === 'GET'  && path.endsWith('/profils'))                return handleGetProfils(userId);
-  if (method === 'POST' && path.endsWith('/profils'))                return handleCreateProfils(event, userId);
-  if (method === 'PATCH' && path.match(/\/profils\/[^/]+$/))         return handlePatchProfil(event, userId);
+  if (method === 'POST' && path.endsWith('/profils'))                return goals.handleCreateProfils(event, userId);
+  if (method === 'PATCH' && path.match(/\/profils\/[^/]+$/))         return goals.handlePatchProfil(event, userId);
+  if (method === 'POST' && path.match(/\/profils\/[^/]+\/drift$/))   return goals.handleDriftAction(event, userId);
+  if (method === 'POST' && path.match(/\/profils\/[^/]+\/invitation-vue$/)) return goals.handleInvitationVue(event, userId);
+  if (method === 'POST' && path.endsWith('/clarifications'))         return goals.handleStartClarification(event, userId);
+  if (method === 'POST' && path.match(/\/clarifications\/[^/]+\/reponse$/)) return goals.handleClarificationAnswer(event, userId);
+  if (method === 'POST' && path.match(/\/clarifications\/[^/]+\/valider$/)) return goals.handleValidateClarification(event, userId);
+  if (method === 'GET'  && path.match(/\/clarifications\/[^/]+$/))   return goals.handleGetClarification(event, userId);
+  if (method === 'POST' && path.endsWith('/onboarding/premieres-priorites')) return goals.handleFirstPriorities(event, userId);
+  if (method === 'POST' && path.endsWith('/rituel/revue'))           return (await requirePremium(userId)) || goals.handlePostRevue(event, userId);
   if (method === 'DELETE' && path.match(/\/profils\/[^/]+$/))        return handleDeleteProfil(event, userId);
-  if (method === 'PATCH' && path.match(/\/profils\/[^/]+\/contrainte$/)) return handlePatchContrainte(event, userId);
+  if (method === 'PATCH' && path.match(/\/profils\/[^/]+\/contrainte$/)) return goals.handlePatchContrainte(event, userId);
   if (method === 'GET'  && path.endsWith('/users/me'))               return handleGetMe(userId);
   if (method === 'PATCH' && path.endsWith('/users/me'))              return handlePatchMe(event, userId);
   if (method === 'POST' && path.endsWith('/priorities/confirm'))     return handleConfirmPriorities(event, userId);

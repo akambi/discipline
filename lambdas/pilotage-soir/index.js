@@ -7,6 +7,7 @@ const { computeSignaux }                                                      = 
 // same pattern between push-morning/push-evening).
 const { generateSuggestions }                                                = require('./generateSuggestions');
 const { isPremium, logSkipNonPremium }                                       = require('./premium');
+const { contexteLocal }                                                       = require('./goalContext');
 
 const REGION            = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_PROFILS     = process.env.TABLE_PROFILS   || 'discipline_profils';
@@ -22,10 +23,13 @@ const CONTRAINTE_FRESHNESS_MS = 30 * 24 * 60 * 60 * 1000;
 
 // A contrainte only gates generation once it's actually stale — a profil
 // with no contrainte at all follows the existing unconditional behavior.
+// 1.5.0 : une revue hebdomadaire qui confirme l'obstacle (lastReviewedAt) ou
+// une clarification récente (clarifiedAt) vaut confirmation.
 function contrainteExpiree(profil) {
   if (!profil.contrainte || !profil.contrainteDate) return false;
-  const age = Date.now() - new Date(profil.contrainteDate).getTime();
-  return age >= CONTRAINTE_FRESHNESS_MS;
+  const last = Math.max(...[profil.contrainteDate, profil.lastReviewedAt, profil.clarifiedAt]
+    .map(d => (d ? new Date(d).getTime() : 0)).filter(Number.isFinite));
+  return Date.now() - last >= CONTRAINTE_FRESHNESS_MS;
 }
 
 // Same convention as lambdas/api/index.js and lambdas/push-morning/index.js.
@@ -54,14 +58,19 @@ async function getActiveTasks(userId) {
   return res.Items || [];
 }
 
-async function getProfilsActifs(userId) {
+// Toutes les réalisations : les actives sont priorisées, les tâches des
+// réalisations en pause ou accomplies sont exclues du calcul (1.5.0).
+async function getProfils(userId) {
   const res = await ddb.send(new QueryCommand({
     TableName: TABLE_PROFILS,
     KeyConditionExpression: 'userId = :uid',
-    FilterExpression: 'actif = :true',
-    ExpressionAttributeValues: { ':uid': userId, ':true': true },
+    ExpressionAttributeValues: { ':uid': userId },
   }));
-  return (res.Items || []).sort((a, b) => a.priorite - b.priorite);
+  const all = res.Items || [];
+  return {
+    actifs:   all.filter(p => p.actif === true).sort((a, b) => a.priorite - b.priorite),
+    inactifs: new Set(all.filter(p => p.actif !== true).map(p => p.profilId)),
+  };
 }
 
 async function getPendingSuggestionProfilIds(userId) {
@@ -112,7 +121,7 @@ async function getSuggestionsExistantes(userId, profilId) {
 // already awaiting the user's response, generate fresh suggestions. Runs
 // before the "nothing to prioritize" early-return below so it still fires
 // when a profil's tasks were all just completed (tasks.length === 0).
-async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
+async function ensureSuggestionsForEmptyProfils(userId, profils, tasks, contexte = null) {
   if (profils.length === 0) return;
 
   const pendingProfilIds = await getPendingSuggestionProfilIds(userId);
@@ -146,7 +155,7 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
         getTachesCompletees(userId, profil.profilId),
         getSuggestionsExistantes(userId, profil.profilId),
       ]);
-      const suggestions = await generateSuggestions(profil, tachesCompletees, suggestionsExistantes);
+      const suggestions = await generateSuggestions(profil, tachesCompletees, suggestionsExistantes, contexte);
       const now = new Date().toISOString();
       for (const s of suggestions) {
         await ddb.send(new PutCommand({
@@ -172,12 +181,14 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks) {
 const SOURCES = new Set(['soir', 'rituel', 'manuel']);
 
 async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1, source = 'soir') {
-  const [tasks, profils] = await Promise.all([
+  const [allTasks, { actifs: profils, inactifs }] = await Promise.all([
     getActiveTasks(userId),
-    getProfilsActifs(userId),
+    getProfils(userId),
   ]);
+  const tasks = allTasks.filter(t => !(t.profilLie && inactifs.has(t.profilLie)));
+  const contexte = contexteLocal(timezone);
 
-  await ensureSuggestionsForEmptyProfils(userId, profils, tasks);
+  await ensureSuggestionsForEmptyProfils(userId, profils, tasks, contexte);
 
   const date = getLocalDateString(timezone, dayOffset);
 
@@ -189,7 +200,7 @@ async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1, s
   const dominant   = profils.find(p => p.priorite === 1) || profils[0];
   const secondaire = profils.find(p => p.priorite === 2) || null;
 
-  const signaux = await computeSignaux(dominant, secondaire, tasks);
+  const signaux = await computeSignaux(dominant, secondaire, tasks, contexte);
 
   // signauxInitiaux : copie figée. `signaux` perd les tâches terminées dans la
   // journée (removeFromTodaySignaux) ; le bilan du rituel a besoin de la liste

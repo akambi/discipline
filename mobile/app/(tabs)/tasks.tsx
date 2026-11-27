@@ -1,13 +1,14 @@
 import { useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity,
-  ActivityIndicator, Alert, RefreshControl,
+  ActivityIndicator, Alert, RefreshControl, Modal,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { fetchTasks, markTaskComplete, Task } from '../../lib/api';
-import { ProfilBadge, useProfilNames } from '../../lib/profils';
+import { deleteTask, fetchProfils, fetchTasks, markTaskComplete, Profil, profilStatus, Task, updateTask } from '../../lib/api';
+import { displayNameOf, ProfilBadge, useProfilNames } from '../../lib/profils';
 import { categoryLabel } from '../../lib/labels';
+import DeadlinePicker from '../../components/DeadlinePicker';
 
 type Filter = 'all' | 'en_cours' | 'complete';
 
@@ -28,6 +29,11 @@ export default function TasksScreen() {
   const [cursor,     setCursor]     = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 1.5.0 : modification et suppression de toutes les tâches (y compris celles de l'onboarding).
+  const [editing,   setEditing]   = useState<Task | null>(null);
+  const [draft,     setDraft]     = useState({ content: '', deadline: null as string | null, profilLie: null as string | null });
+  const [saving,    setSaving]    = useState(false);
+  const [actives,   setActives]   = useState<Profil[]>([]);
 
   async function loadTasks(reset = true, searchQuery = search) {
     if (reset) { setLoading(true); setCursor(null); }
@@ -76,6 +82,55 @@ export default function TasksScreen() {
   }
 }
 
+  function openEdit(task: Task) {
+    setEditing(task);
+    setDraft({ content: task.content, deadline: task.deadline?.slice(0, 10) ?? null, profilLie: task.profilLie });
+    fetchProfils().then(r => setActives(r.profils.filter(p => profilStatus(p) === 'active'))).catch(() => {});
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    const content = draft.content.trim();
+    if (!content) { Alert.alert('Tâche', 'Le texte ne peut pas être vide.'); return; }
+    setSaving(true);
+    try {
+      // Échéance envoyée seulement si elle change (une ancienne échéance passée reste telle quelle).
+      const before = editing.deadline?.slice(0, 10) ?? null;
+      const patch = { content, profilLie: draft.profilLie, ...(draft.deadline !== before ? { deadline: draft.deadline } : {}) };
+      await updateTask(editing.taskId, patch);
+      setTasks(prev => prev.map(t => (t.taskId === editing.taskId ? { ...t, ...patch } : t)));
+      setEditing(null);
+    } catch (e: any) {
+      Alert.alert('Erreur', e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function confirmDelete(task: Task) {
+    Alert.alert('Supprimer cette tâche ?', `« ${task.content} » sera supprimée, y compris de tes priorités.`, [
+      { text: 'Annuler', style: 'cancel' },
+      {
+        text: 'Supprimer', style: 'destructive', onPress: async () => {
+          try {
+            await deleteTask(task.taskId);
+            setTasks(prev => prev.filter(t => t.taskId !== task.taskId));
+          } catch (e: any) {
+            Alert.alert('Erreur', e.message);
+          }
+        },
+      },
+    ]);
+  }
+
+  function taskActions(task: Task) {
+    Alert.alert('Tâche', task.content, [
+      { text: 'Modifier', onPress: () => openEdit(task) },
+      { text: 'Supprimer', style: 'destructive', onPress: () => confirmDelete(task) },
+      { text: 'Annuler', style: 'cancel' },
+    ]);
+  }
+
   function handleLoadMore() {
     if (!cursor || loadingMore) return;
     setLoadingMore(true);
@@ -86,7 +141,7 @@ export default function TasksScreen() {
     const done = item.statut === 'complete';
     return (
       <View style={[styles.card, done && styles.cardDone]}>
-        <View style={styles.cardBody}>
+        <TouchableOpacity style={styles.cardBody} onLongPress={() => taskActions(item)} onPress={() => taskActions(item)} activeOpacity={0.7} accessibilityHint="Modifier ou supprimer">
           <Text style={[styles.taskContent, done && styles.taskContentDone]} numberOfLines={3}>
             {item.content}
           </Text>
@@ -96,8 +151,9 @@ export default function TasksScreen() {
             <Text style={styles.metaDate}>
               {new Date(item.createdAt).toLocaleDateString('fr-CA', { month: 'short', day: 'numeric' })}
             </Text>
+            {item.deadline && <Text style={styles.metaText}>⏰ {item.deadline.slice(0, 10)}</Text>}
           </View>
-        </View>
+        </TouchableOpacity>
         <TouchableOpacity
           style={[styles.checkBtn, done && styles.checkBtnDone]}
           onPress={() => handleMarkComplete(item)}
@@ -160,6 +216,42 @@ export default function TasksScreen() {
           contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
         />
       )}
+
+      <Modal visible={!!editing} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
+        <View style={styles.overlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Modifier la tâche</Text>
+            <TextInput
+              style={[styles.searchInput, styles.modalInput]}
+              value={draft.content}
+              onChangeText={v => setDraft(d => ({ ...d, content: v }))}
+              multiline
+              autoFocus
+            />
+            <View style={{ marginBottom: 12 }}>
+              <DeadlinePicker value={draft.deadline} onChange={deadline => setDraft(d => ({ ...d, deadline }))} />
+            </View>
+            <Text style={styles.fieldLabel}>Réalisation liée</Text>
+            <View style={styles.chips}>
+              {[null, ...actives.map(p => p.profilId)].map(id => {
+                const p = actives.find(x => x.profilId === id);
+                const selected = draft.profilLie === id;
+                return (
+                  <TouchableOpacity key={id ?? 'aucune'} style={[styles.chip, selected && styles.chipOn]} onPress={() => setDraft(d => ({ ...d, profilLie: id }))}>
+                    <Text style={[styles.chipText, selected && styles.chipTextOn]} numberOfLines={1}>{p ? displayNameOf(p) : 'Aucune'}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.modalActions}>
+              <TouchableOpacity onPress={() => setEditing(null)} disabled={saving}><Text style={styles.cancel}>Annuler</Text></TouchableOpacity>
+              <TouchableOpacity style={styles.confirm} onPress={saveEdit} disabled={saving}>
+                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmText}>Enregistrer</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -203,4 +295,18 @@ const styles = StyleSheet.create({
   checkIcon:       { color: '#6c63ff', fontSize: 18, fontWeight: '700' },
   empty:           { alignItems: 'center', marginTop: 60 },
   emptyText:       { color: '#555', fontSize: 16 },
+  overlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  modal:       { width: '100%', backgroundColor: '#16213e', borderRadius: 16, borderWidth: 1, borderColor: '#2d2d4e', padding: 20 },
+  modalTitle:  { color: '#fff', fontSize: 18, fontWeight: '700', marginBottom: 12 },
+  modalInput:  { marginHorizontal: 0, backgroundColor: '#1a1a2e' },
+  fieldLabel:  { color: '#888', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', marginBottom: 6 },
+  chips:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip:        { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: '#2d2d4e', maxWidth: '100%' },
+  chipOn:      { backgroundColor: '#4c1d95', borderColor: '#6c63ff' },
+  chipText:    { color: '#aaa', fontSize: 13 },
+  chipTextOn:  { color: '#ede9fe', fontWeight: '600' },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 16, gap: 16 },
+  cancel:      { color: '#888', fontSize: 15, fontWeight: '600' },
+  confirm:     { backgroundColor: '#6c63ff', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 20 },
+  confirmText: { color: '#fff', fontSize: 15, fontWeight: '700' },
 });

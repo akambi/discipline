@@ -26,8 +26,8 @@ export function formatProfilId(profilId: string): string {
   return withSpaces.charAt(0).toUpperCase() + withSpaces.slice(1);
 }
 
-export function displayNameOf(p: Pick<Profil, 'profilId' | 'nom' | 'objectifEmotionnel'>): string {
-  const nom = (p.nom || p.objectifEmotionnel || '').trim();
+export function displayNameOf(p: Pick<Profil, 'profilId' | 'nom' | 'objectifEmotionnel' | 'title'>): string {
+  const nom = (p.title || p.nom || p.objectifEmotionnel || '').trim();
   return nom || formatProfilId(p.profilId);
 }
 

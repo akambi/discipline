@@ -6,6 +6,7 @@ const { DynamoDBDocumentClient, QueryCommand, PutCommand, GetCommand, UpdateComm
 const { v4: uuidv4 }                                             = require('uuid');
 const { extractTask }                                            = require('./extractTask');
 const { isPremium }                                              = require('./premium');
+const { contexteLocal }                                          = require('./goalContext');
 
 const REGION        = process.env.DYNAMODB_REGION  || 'us-east-1';
 const TABLE_PROFILS = process.env.TABLE_PROFILS    || 'discipline_profils';
@@ -122,7 +123,7 @@ exports.handler = async (event) => {
     });
   }
 
-  const extracted = await extractTask(content, profilsActifs);
+  const extracted = await extractTask(content, profilsActifs, contexteLocal(userRes.Item?.timezone));
 
   const taskId = clientTaskId || uuidv4();
   const task = {

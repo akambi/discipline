@@ -7,6 +7,7 @@ import {
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchProfils, updateContrainte, generateSuggestionsForProfil, Profil } from '../lib/api';
+import { displayNameOf } from '../lib/profils';
 
 type Mode = 'choix' | 'edition';
 
@@ -55,8 +56,15 @@ export default function ConfirmerContrainteScreen() {
     if (!profil) return;
     setSubmitting(true);
     try {
-      await updateContrainte(profil.profilId, texte.trim());
+      const res = await updateContrainte(profil.profilId, texte.trim());
       await finish();
+      // 1.5.0 (§4 bis a) : contrainte jugée vague → proposer 1 ou 2 relances (passable).
+      if (res.clarity === 'vague') {
+        Alert.alert('Précisons un peu', 'Précisons un peu pour que tes priorités soient utiles. 1 ou 2 questions ?', [
+          { text: 'Passer', style: 'cancel' },
+          { text: 'Préciser', onPress: () => router.push({ pathname: '/clarifier', params: { mode: 'verification', profilId: profil.profilId, from: 'contrainte' } }) },
+        ]);
+      }
     } catch (e: any) {
       Alert.alert('Erreur', e.message);
     } finally {
@@ -84,7 +92,7 @@ export default function ConfirmerContrainteScreen() {
           <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
             <View style={styles.content}>
               <Text style={styles.subtitle}>
-                Il y a plus de 30 jours, tu nous as dit que ceci te freinait pour « {profil.nom || profil.objectifEmotionnel} » :
+                Il y a plus de 30 jours, tu nous as dit que ceci te freinait pour « {displayNameOf(profil)} » :
               </Text>
               <View style={styles.contrainteBox}>
                 <Text style={styles.contrainteText}>{profil.contrainte}</Text>

@@ -41,6 +41,8 @@ function RootLayoutInner() {
         <Stack.Screen name="cercle" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="rituel" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="paywall" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
+        <Stack.Screen name="clarifier" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
+        <Stack.Screen name="accomplie" options={{ headerShown: false, presentation: 'modal' }} />
       </Stack>
       <StatusBar style="light" />
     </>

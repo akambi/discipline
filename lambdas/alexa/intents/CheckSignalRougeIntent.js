@@ -85,7 +85,15 @@ const CheckSignalRougeOuiHandler = {
   },
 };
 
-// Lit l'objectif émotionnel du profil lié et relance l'utilisateur
+// 1.5.0 : la réalisation clarifiée porte son titre dans `title` ;
+// objectifEmotionnel / nom ne sont plus écrits et ne restent que sur les
+// réalisations jamais clarifiées.
+function nomRealisation(p) {
+  const nom = [p?.title, p?.objectifEmotionnel, p?.nom].find(v => typeof v === 'string' && v.trim());
+  return nom ? nom.trim() : null;
+}
+
+// Lit le titre de la réalisation liée et relance l'utilisateur
 const CheckSignalRougeNonHandler = {
   canHandle(h) {
     const sa = h.attributesManager.getSessionAttributes();
@@ -108,7 +116,7 @@ const CheckSignalRougeNonHandler = {
           TableName: TABLE_PROFILS,
           Key: { userId, profilId: profilLie },
         }));
-        objectif = profilResult.Item?.objectifEmotionnel || objectif;
+        objectif = nomRealisation(profilResult.Item) || objectif;
       } catch (e) {
         console.error('CheckSignalRougeNonHandler - profil fetch error:', e);
       }
@@ -120,4 +128,4 @@ const CheckSignalRougeNonHandler = {
   },
 };
 
-module.exports = { CheckSignalRougeIntentHandler, CheckSignalRougeOuiHandler, CheckSignalRougeNonHandler };
+module.exports = { CheckSignalRougeIntentHandler, CheckSignalRougeOuiHandler, CheckSignalRougeNonHandler, nomRealisation };

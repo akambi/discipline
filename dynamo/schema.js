@@ -123,7 +123,38 @@ const tables = [
     // l'utiliser tel quel dans une UpdateExpression/FilterExpression sans
     // ExpressionAttributeNames (voir lambdas/api/index.js).
   },
+  {
+    // 1.5.0 — sessions de l'entretien de clarification (spec §2.3).
+    TableName: 'discipline_clarifications',
+    KeySchema: [
+      { AttributeName: 'userId',          KeyType: 'HASH' },
+      { AttributeName: 'clarificationId', KeyType: 'RANGE' },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: 'userId',          AttributeType: 'S' },
+      { AttributeName: 'clarificationId', AttributeType: 'S' },
+    ],
+    BillingMode: 'PAY_PER_REQUEST',
+    // TTL attribute: ttl (epoch seconds, 7 jours) — à activer :
+    //   aws dynamodb update-time-to-live --table-name discipline_clarifications \
+    //     --time-to-live-specification Enabled=true,AttributeName=ttl
+  },
 ];
+
+// 1.5.0 — discipline_profils (schemaless) : title, why, deadline, mainObstacle,
+// lever, clarity (vague|correct|precis), clarityBefore, rawInput, clarifiedAt,
+// clarityEvaluatedAt, status (active|en_pause|accomplie, synchronisé avec
+// actif), lastReviewedAt, lastProgressAt, pausedAt, achievedAt, versions
+// (20 dernières), driftCard, driftCardAt, invitationPreciserVueAt.
+// nom / objectifEmotionnel ne sont plus écrits (aucune compatibilité 1.3/1.4) :
+// title les remplace (posé sur les anciennes par dynamo/evaluate-clarity.js).
+// contrainte / contrainteDate = mainObstacle et sa date (fraîcheur, pilotage-soir).
+//
+// 1.5.0 — discipline_users : onboardingStep (absent = terminé),
+// onboardingCompletedAt, freeClarificationId, firstPrioritiesAt,
+// clarificationsJour { date, count }, jourRevue (0 = dimanche, défaut),
+// rituelJournal { AAAA-MM-JJ: propose|termine } (14 jours), recalculs
+// (horodatages, 7 jours).
 
 // discipline_users — nouveaux champs (schemaless, pas de migration requise) :
 //   heureNotifMatin         string "HH:mm", défaut "08:00"

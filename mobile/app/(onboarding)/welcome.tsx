@@ -1,67 +1,58 @@
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { logEvent } from '../../lib/api';
+import { markOnboardingResumeDone, setOnboardingStep } from '../../lib/onboarding';
 
-export default function WelcomeScreen() {
-  function handleContinue() {
-    router.replace('/(onboarding)/objectifs');
+// Onboarding 1.5.0 — écran 1 : la promesse en une phrase (spec §1).
+
+export default function PromesseScreen() {
+  useEffect(() => {
+    markOnboardingResumeDone();
+    logEvent('onboarding_started', { step: 1 });
+  }, []);
+
+  function handleStart() {
+    setOnboardingStep('entretien');
+    router.replace({ pathname: '/clarifier', params: { mode: 'onboarding', from: 'onboarding' } });
+  }
+
+  function handleLater() {
+    // L'onboarding reprendra ici au prochain lancement.
+    router.replace('/(tabs)');
   }
 
   return (
-    <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.emoji}>👋</Text>
-        <Text style={styles.title}>Bienvenue</Text>
-        <Text style={styles.intro}>
-          RedSignal est là pour vous aider à rester concentré sur ce qui compte vraiment.
+    <SafeAreaView style={styles.container}>
+      <View style={styles.content}>
+        <Text style={styles.signal}>●</Text>
+        <Text style={styles.title}>
+          Chaque jour, RedSignal te dit les 3 actions qui font avancer ce qui compte vraiment pour toi.
         </Text>
-
-        <View style={styles.step}>
-          <Text style={styles.stepTitle}>1. Définissez votre objectif à moyen terme.</Text>
-          <Text style={styles.stepBody}>
-            Plus il est précis et intentionnel, plus nos recommandations seront pertinentes.
-          </Text>
-        </View>
-
-        <View style={styles.step}>
-          <Text style={styles.stepTitle}>2. Recevez des suggestions personnalisées.</Text>
-          <Text style={styles.stepBody}>
-            En fonction de votre objectif, nous vous suggérerons des tâches à réaliser. Vous êtes
-            libre de les accepter, de les modifier ou de les ignorer.
-          </Text>
-        </View>
-
-        <View style={styles.step}>
-          <Text style={styles.stepTitle}>3. Ajoutez vos tâches en attente.</Text>
-          <Text style={styles.stepBody}>
-            Pensez également à renseigner les tâches que vous devez déjà accomplir. Nous pourrons
-            ainsi les prioriser automatiquement en fonction de votre objectif et vous aider à
-            avancer plus efficacement, sans vous disperser.
-          </Text>
-        </View>
-
-        <Text style={styles.outro}>Des choix qui vous ressemblent, jour après jour.</Text>
-
-        <TouchableOpacity style={styles.btn} onPress={handleContinue}>
-          <Text style={styles.btnText}>Continuer</Text>
+        <Text style={styles.subtitle}>Commençons par ce que tu veux accomplir.</Text>
+      </View>
+      <View style={styles.footer}>
+        <TouchableOpacity style={styles.btn} onPress={handleStart}>
+          <Text style={styles.btnText}>C'est parti</Text>
         </TouchableOpacity>
-      </ScrollView>
-    </View>
+        <TouchableOpacity style={styles.later} onPress={handleLater}>
+          <Text style={styles.laterText}>Plus tard</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#1a1a2e' },
-  content:   { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 48 },
-  emoji:     { fontSize: 48, textAlign: 'center', marginBottom: 16 },
-  title:     { fontSize: 24, fontWeight: '700', color: '#fff', textAlign: 'center', marginBottom: 12, lineHeight: 32 },
-  intro:     { fontSize: 14, color: '#aaa', textAlign: 'center', marginBottom: 28, lineHeight: 20 },
-  step:      { marginBottom: 20 },
-  stepTitle: { fontSize: 15, fontWeight: '700', color: '#fff', marginBottom: 4, lineHeight: 20 },
-  stepBody:  { fontSize: 14, color: '#aaa', lineHeight: 20 },
-  outro:     { fontSize: 14, color: '#6c63ff', fontWeight: '600', textAlign: 'center', marginTop: 8, marginBottom: 28, lineHeight: 20 },
-  btn: {
-    backgroundColor: '#6c63ff', borderRadius: 12,
-    paddingVertical: 18, alignItems: 'center', marginBottom: 12,
-  },
-  btnText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  content:   { flex: 1, justifyContent: 'center', paddingHorizontal: 32 },
+  signal:    { color: '#E84034', fontSize: 44, marginBottom: 24 },
+  title:     { fontSize: 28, fontWeight: '800', color: '#fff', lineHeight: 38, marginBottom: 20 },
+  subtitle:  { fontSize: 17, color: '#c4b5fd', lineHeight: 24 },
+  footer:    { paddingHorizontal: 32, paddingBottom: 24 },
+  btn:       { backgroundColor: '#6c63ff', borderRadius: 12, paddingVertical: 18, alignItems: 'center' },
+  btnText:   { color: '#fff', fontSize: 17, fontWeight: '700' },
+  later:     { paddingVertical: 14, alignItems: 'center' },
+  laterText: { color: '#888', fontSize: 15 },
 });

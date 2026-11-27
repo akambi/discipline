@@ -13,7 +13,7 @@ const PAST   = '2026-11-01T12:00:00Z';
 describe('copies de premium.js', () => {
   test('identiques dans toutes les Lambdas', () => {
     const ref = fs.readFileSync(path.join(__dirname, '../lambdas/api/premium.js'), 'utf8');
-    for (const d of ['auth', 'capture', 'pilotage-soir', 'push-morning', 'push-evening', 'push-reminder', 'push-confirmation']) {
+    for (const d of ['auth', 'capture', 'pilotage-soir', 'push-morning', 'push-evening', 'push-reminder', 'push-confirmation', 'goal-drift']) {
       expect(fs.readFileSync(path.join(__dirname, `../lambdas/${d}/premium.js`), 'utf8')).toBe(ref);
     }
   });

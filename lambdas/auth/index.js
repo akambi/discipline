@@ -169,6 +169,9 @@ function buildNewUser(email, now = Date.now()) {
     dateCreation:  new Date(now).toISOString(),
     profilsActifs: [],
     actif:         true,
+    // 1.5.0 : onboarding à reprendre tant qu'il n'est pas terminé (absent =
+    // terminé, pour les comptes antérieurs).
+    onboardingStep: 'promesse',
   };
 }
 

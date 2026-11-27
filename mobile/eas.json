@@ -25,6 +25,16 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {},
+    "internal": {
+      "android": {
+        "track": "internal"
+      }
+    },
+    "alpha": {
+      "android": {
+        "track": "alpha"
+      }
+    }
   }
 }

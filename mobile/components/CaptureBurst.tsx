@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { CaptureResult, deleteTask } from '../lib/api';
 import { enqueueTask, flushQueue, readQueue, removeQueued, subscribeQueue } from '../lib/captureQueue';
-import { useDictation } from '../lib/useDictation';
+import { useSpeechInput } from '../lib/useSpeechInput';
 import { categoryLabel } from '../lib/labels';
 import { ProfilBadge } from '../lib/profils';
 
@@ -66,8 +66,11 @@ export default function CaptureBurst({
   // Supprimées par l'utilisateur pendant leur envoi : à effacer côté serveur dès leur arrivée.
   const deletedInFlight = useRef(new Set<string>());
 
-  const { listening, transcript, start, stop } = useDictation(text => {
-    setInput(prev => (prev.trim() ? `${prev.trim()} ${text}` : text));
+  const inputRef = useRef<TextInput>(null);
+  const { listening, transcript, start, stop } = useSpeechInput({
+    screen: 'rituel',
+    onFinal: text => setInput(prev => (prev.trim() ? `${prev.trim()} ${text}` : text)),
+    onWriteInstead: () => inputRef.current?.focus(),
   });
 
   useEffect(() => { onCapturedChange(captured.length); }, [captured.length]);
@@ -159,6 +162,7 @@ export default function CaptureBurst({
           <Text style={styles.micSmallIcon}>{listening ? '⏹' : '🎙'}</Text>
         </TouchableOpacity>
         <TextInput
+          ref={inputRef}
           style={styles.input}
           value={listening ? transcript : input}
           onChangeText={setInput}

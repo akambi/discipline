@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getDeviceTimezone, type TimezoneSource } from './timezone';
 
 const AUTH_BASE    = process.env.EXPO_PUBLIC_AUTH_BASE    ?? 'https://vnptgcemoafkflkdu67gtgoysu0paomv.lambda-url.us-east-1.on.aws';
 const API_BASE      = process.env.EXPO_PUBLIC_API_BASE     ?? 'https://kvs6tyi2seg7jefoi6rss62ju40wxygk.lambda-url.us-east-1.on.aws';
@@ -59,7 +60,7 @@ export async function loginWithCode(email: string, code: string) {
   const res = await fetch(`${AUTH_BASE}/auth/code`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, code }),
+    body: JSON.stringify({ email, code, timezone: getDeviceTimezone() }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Code invalide');
@@ -70,7 +71,8 @@ export async function verifyMagicLink(token: string) {
   const res = await fetch(`${AUTH_BASE}/auth/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
+    // 1.5.1 : fuseau de l'appareil, utilisé à la création du compte.
+    body: JSON.stringify({ token, timezone: getDeviceTimezone() }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Lien invalide');
@@ -285,12 +287,16 @@ export type ClientEvent =
   | 'ritual_opened' | 'ritual_step_completed' | 'ritual_skipped' | 'ritual_completed'
   | 'tasks_captured_count' | 'tasks_completed_count'
   | 'onboarding_started' | 'onboarding_completed' | 'first_priorities_viewed'
-  | 'weekly_review_opened' | 'weekly_review_completed';
+  | 'weekly_review_opened' | 'weekly_review_completed'
+  // 1.5.1
+  | 'mic_permission_prompt_shown' | 'mic_permission_granted' | 'mic_permission_denied'
+  | 'mic_settings_opened' | 'speech_error';
 
 export interface EventProps {
   source?: string; found?: boolean; platform?: string;
   step?: 1 | 2 | 3 | 4 | 5; count?: number;
   tasks_captured_count?: number; tasks_completed_count?: number; duree_s?: number;
+  code?: string; screen?: string;
 }
 
 /** Événement analytique (best-effort, n'échoue jamais). */
@@ -460,6 +466,8 @@ export interface UserProfile {
   email: string;
   prenom: string;
   timezone: string;
+  /** 1.5.1 — absent d'un serveur antérieur (= auto). */
+  timezoneSource?: TimezoneSource;
   heureNotifMatin: string;
   heureNotifSoir: string;
   heureNotifConfirmation: string;
@@ -520,6 +528,21 @@ export async function updateMe(patch: {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour profil');
   return data as UserProfile;
+}
+
+/**
+ * 1.5.1 — fuseau du compte. source auto : fuseau de l'appareil (ignoré par le
+ * serveur si l'utilisateur l'a choisi à la main, sauf reset) ; manual : choix
+ * dans les Réglages.
+ */
+export async function updateTimezone(timezone: string, source: TimezoneSource, reset = false) {
+  const res  = await apiFetch('/users/me/timezone', {
+    method: 'PUT',
+    body:   JSON.stringify({ timezone, source, ...(reset ? { reset: true } : {}) }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour du fuseau');
+  return data as { timezone: string; timezoneSource: TimezoneSource; changed: boolean };
 }
 
 // ─── Suggestions de tâches ──────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput, Alert, Modal, ActivityIndicator, ScrollView,
 } from 'react-native';
@@ -9,7 +9,7 @@ import {
 import { usePremium } from '../lib/premium';
 import { displayNameOf, useProfilNames } from '../lib/profils';
 import { formatDeadline, JOURS } from '../lib/labels';
-import { useDictation } from '../lib/useDictation';
+import { useSpeechInput } from '../lib/useSpeechInput';
 import DeadlinePicker from './DeadlinePicker';
 
 // Réglages › Réalisations (1.5.0) : actives, en pause, accomplies ; ajout et
@@ -33,8 +33,11 @@ export default function RealisationsSection() {
   const [pickJour,    setPickJour]    = useState(false);
   const [dictField,   setDictField]   = useState<Field>('title');
 
-  const { listening, transcript, start, stop } = useDictation(text => {
-    setForm(f => ({ ...f, [dictField]: f[dictField].trim() ? `${f[dictField].trim()} ${text}` : text }));
+  const fieldRefs = useRef<Partial<Record<Field, TextInput | null>>>({});
+  const { listening, transcript, start, stop } = useSpeechInput({
+    screen: 'realisations',
+    onFinal: text => setForm(f => ({ ...f, [dictField]: f[dictField].trim() ? `${f[dictField].trim()} ${text}` : text })),
+    onWriteInstead: () => fieldRefs.current[dictField]?.focus(),
   });
 
   const load = useCallback(() => {
@@ -249,6 +252,7 @@ export default function RealisationsSection() {
                   <Text style={styles.fieldLabel}>{FIELD_LABELS[f]}</Text>
                   <View style={styles.fieldRow}>
                     <TextInput
+                      ref={el => { fieldRefs.current[f] = el; }}
                       style={styles.input}
                       value={listening && dictField === f ? transcript : form[f]}
                       onChangeText={v => setForm(s => ({ ...s, [f]: v }))}

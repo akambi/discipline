@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { logEvent, postRevue, Revue, RevueAnswer, setProfilStatus } from '../lib/api';
-import { useDictation } from '../lib/useDictation';
+import { useSpeechInput } from '../lib/useSpeechInput';
 
 // Revue de la semaine (1.5.0, spec §4 bis b) : remplace le bilan du rituel le
 // jour de revue. Pour chaque réalisation active : ce qui a avancé, est-ce
@@ -19,8 +19,11 @@ export default function RevueSemaine({ revue, onDone, onSkip }: { revue: Revue; 
   const startedAt = useRef(Date.now());
 
   const r = revue.realisations[index];
-  const { listening, transcript, start, stop } = useDictation(text => {
-    setNote(prev => (prev.trim() ? `${prev.trim()} ${text}` : text));
+  const noteRef = useRef<TextInput>(null);
+  const { listening, transcript, start, stop } = useSpeechInput({
+    screen: 'revue',
+    onFinal: text => setNote(prev => (prev.trim() ? `${prev.trim()} ${text}` : text)),
+    onWriteInstead: () => noteRef.current?.focus(),
   });
 
   useEffect(() => { logEvent('weekly_review_opened'); }, []);
@@ -92,6 +95,7 @@ export default function RevueSemaine({ revue, onDone, onSkip }: { revue: Revue; 
                 <Text style={styles.micIcon}>{listening ? '⏹' : '🎙'}</Text>
               </TouchableOpacity>
               <TextInput
+                ref={noteRef}
                 style={styles.input}
                 value={listening ? transcript : note}
                 onChangeText={setNote}

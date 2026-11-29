@@ -100,7 +100,7 @@ describe('activation réussie', () => {
     expect(codeOp.Update.ConditionExpression).toContain('redemptionCount < maxRedemptions');
     const item = userOp.Put.Item;
     expect(item).toMatchObject({
-      email: 'nouveau@example.com', prenom: 'nouveau', timezone: 'America/Montreal', expoPushToken: null,
+      email: 'nouveau@example.com', prenom: 'nouveau', timezone: 'America/Toronto', timezoneSource: 'auto', expoPushToken: null,
       profilsActifs: [], actif: true, createdVia: 'club',
       complimentaryUntil: '2026-12-26T04:59:59.000Z', complimentaryLabel: 'Énergie Cardio Plateau',
       acquisition: { code: 'ENERGIE-NOV26', label: 'Énergie Cardio Plateau', partnerType: 'gym' },

@@ -12,7 +12,7 @@ import {
   updateProfil, validateClarification,
 } from '../lib/api';
 import { uuidv4 } from '../lib/captureQueue';
-import { useDictation } from '../lib/useDictation';
+import { useSpeechInput } from '../lib/useSpeechInput';
 import { useAuth } from '../lib/auth';
 import { displayNameOf, useProfilNames } from '../lib/profils';
 import { formatDeadline } from '../lib/labels';
@@ -70,10 +70,15 @@ export default function ClarifierScreen() {
   const pending = useRef<Draft['pending']>(undefined);
   const key = draftKey(mode, profilId);
 
-  const { listening, transcript, start, stop } = useDictation(spoken => {
-    const add = (prev: string) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken);
-    if (field === 'text') setText(add);
-    else setSynthese(s => ({ ...s, [field]: add(s[field]) }));
+  const inputRefs = useRef<Partial<Record<Field | 'text', TextInput | null>>>({});
+  const { listening, transcript, start, stop } = useSpeechInput({
+    screen: 'clarification',
+    onFinal: spoken => {
+      const add = (prev: string) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken);
+      if (field === 'text') setText(add);
+      else setSynthese(s => ({ ...s, [field]: add(s[field]) }));
+    },
+    onWriteInstead: () => inputRefs.current[field]?.focus(),
   });
 
   const saveDraft = useCallback((d: Draft) => { AsyncStorage.setItem(key, JSON.stringify(d)).catch(() => {}); }, [key]);
@@ -242,6 +247,7 @@ export default function ClarifierScreen() {
         </TouchableOpacity>
         <Text style={styles.micHint}>{listening ? 'Je t\'écoute…' : 'Appuie et parle, ou écris ci-dessous'}</Text>
         <TextInput
+          ref={el => { inputRefs.current.text = el; }}
           style={styles.answer}
           value={value}
           onChangeText={setText}
@@ -280,6 +286,7 @@ export default function ClarifierScreen() {
     return (
       <View style={styles.editRow}>
         <TextInput
+          ref={el => { inputRefs.current[f] = el; }}
           style={styles.editInput}
           value={value}
           onChangeText={v => setSynthese(s => ({ ...s, [f]: v }))}

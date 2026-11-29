@@ -12,6 +12,7 @@ const { generateSuggestions }                                         = require(
 const { isPremium, premiumView }                                      = require('./premium');
 const { createGoals, ONBOARDING_STEPS, TABLE_CLARIFICATIONS }          = require('./goals');
 const { contexteLocal }                                               = require('./goalContext');
+const tz                                                              = require('./timezone');
 
 const REGION            = process.env.DYNAMODB_REGION       || 'us-east-1';
 const TABLE_TASKS       = process.env.TABLE_TASKS           || 'discipline_tasks';
@@ -32,7 +33,7 @@ const lambda = new LambdaClient({ region: REGION });
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
@@ -401,14 +402,13 @@ async function handlePushRegister(event, userId) {
       .slice(0, MAX_PUSH_TOKENS)
   );
 
+  // `timezone` est ignoré : jusqu'à la 1.5.0, l'app renvoie ici le fuseau
+  // reçu du serveur à la connexion (jamais celui de l'appareil), ce qui
+  // écrasait chaque correction. Le fuseau se met à jour par PUT /users/me/timezone.
+  void timezone;
   const updateExpr = ['SET expoPushToken = :pt', 'pushTokens = :tokens'];
   const exprNames  = { '#uid': 'userId' };
   const exprValues = { ':pt': expoPushToken, ':tokens': kept };
-  if (timezone) {
-    updateExpr.push('#tz = :tz');
-    exprNames['#tz'] = 'timezone';
-    exprValues[':tz'] = timezone;
-  }
 
   try {
     await ddb.send(new UpdateCommand({
@@ -628,6 +628,8 @@ async function handleGetMe(userId) {
     email:                  user.email,
     prenom:                 user.prenom,
     timezone:               user.timezone,
+    // 1.5.1 — absent = détecté automatiquement (comptes antérieurs).
+    timezoneSource:         user.timezoneSource === 'manual' ? 'manual' : 'auto',
     heureNotifMatin:        user.heureNotifMatin        || DEFAULT_HEURE_NOTIF_MATIN,
     heureNotifSoir:         user.heureNotifSoir         || DEFAULT_HEURE_NOTIF_SOIR,
     heureNotifConfirmation: user.heureNotifConfirmation || DEFAULT_HEURE_NOTIF_CONFIRMATION,
@@ -642,6 +644,44 @@ async function handleGetMe(userId) {
     jourRevue:               Number.isInteger(user.jourRevue) ? user.jourRevue : 0,
     premium:                 premiumView(user),
   });
+}
+
+// ─── PUT /users/me/timezone (1.5.1) ─────────────────────────────────────────────
+// Body { timezone, source: 'auto' | 'manual', reset? }.
+// - source auto : fuseau de l'appareil, envoyé par l'app au démarrage et après
+//   la connexion. Jamais appliqué sur un fuseau choisi à la main, sauf reset
+//   (« Revenir à la détection automatique »).
+// - source manual : choix dans les Réglages, toujours appliqué.
+// Les rappels se recalculent d'eux-mêmes (voir timezone.js).
+
+async function handlePutTimezone(event, userId) {
+  let body = {};
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return respond(400, { error: 'Corps JSON invalide' });
+  }
+  const { source, reset } = body;
+  const timezone = tz.canonicalTimezone(body.timezone);
+  if (!timezone) return respond(400, { error: 'timezone : fuseau IANA requis (ex. Europe/Paris)' });
+  if (source !== 'auto' && source !== 'manual') return respond(400, { error: "source : 'auto' ou 'manual'" });
+
+  const user = await getUserItem(userId);
+  if (!user) return respond(404, { error: 'Utilisateur introuvable' });
+
+  const force = source === 'manual' || reset === true;
+  if (!force && !tz.shouldApplyDeviceTimezone(user, timezone)) {
+    return respond(200, { timezone: user.timezone, timezoneSource: user.timezoneSource === 'manual' ? 'manual' : 'auto', changed: false });
+  }
+  const res = await tz.applyTimezone(ddb, TABLE_USERS, userId, timezone, source, { onlyIfNotManual: !force });
+  if (!res.changed) {
+    const now = await getUserItem(userId);
+    return respond(200, { timezone: now?.timezone, timezoneSource: now?.timezoneSource === 'manual' ? 'manual' : 'auto', changed: false });
+  }
+  if (res.previous !== timezone) {
+    console.log(JSON.stringify({ type: 'timezone_changed', userId, from: res.previous, to: timezone, source, reset: reset === true, ts: new Date().toISOString() }));
+  }
+  return respond(200, { timezone, timezoneSource: source, changed: res.previous !== timezone });
 }
 
 // ─── PATCH /users/me ────────────────────────────────────────────────────────────
@@ -1252,6 +1292,9 @@ const CLIENT_EVENTS = new Set([
   // 1.5.0
   'onboarding_started', 'onboarding_completed', 'first_priorities_viewed',
   'weekly_review_opened', 'weekly_review_completed',
+  // 1.5.1
+  'mic_permission_prompt_shown', 'mic_permission_granted', 'mic_permission_denied',
+  'mic_settings_opened', 'speech_error',
 ]);
 const STEP_EVENTS = new Set(['ritual_step_completed', 'ritual_skipped']);
 const RITUAL_SOURCES = new Set(['notification', 'sms', 'bouton']);
@@ -1275,6 +1318,8 @@ async function handleEvent(event, userId) {
   if (typeof props.source === 'string')   clean.source   = props.source.slice(0, 32);
   if (typeof props.platform === 'string') clean.platform = props.platform.slice(0, 16);
   if (typeof props.found === 'boolean')   clean.found    = props.found;
+  if (typeof props.code === 'string')     clean.code     = props.code.slice(0, 48);
+  if (typeof props.screen === 'string')   clean.screen   = props.screen.slice(0, 32);
   if (body.event === 'ritual_opened' && !RITUAL_SOURCES.has(clean.source)) {
     return respond(400, { error: 'source inconnue' });
   }
@@ -1343,6 +1388,7 @@ exports.handler = async (event) => {
   if (method === 'PATCH' && path.match(/\/profils\/[^/]+\/contrainte$/)) return goals.handlePatchContrainte(event, userId);
   if (method === 'GET'  && path.endsWith('/users/me'))               return handleGetMe(userId);
   if (method === 'PATCH' && path.endsWith('/users/me'))              return handlePatchMe(event, userId);
+  if (method === 'PUT'  && path.endsWith('/users/me/timezone'))      return handlePutTimezone(event, userId);
   if (method === 'POST' && path.endsWith('/priorities/confirm'))     return handleConfirmPriorities(event, userId);
   if (method === 'POST' && path.match(/\/profils\/[^/]+\/suggestions$/)) return (await requirePremium(userId)) || handleGenerateSuggestions(event, userId);
   if (method === 'POST' && path.endsWith('/subscription/sync'))      return handleSubscriptionSync(userId);

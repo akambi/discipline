@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, TextInput,
   ScrollView, ActivityIndicator, Alert, Platform,
@@ -8,7 +8,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { captureTask } from '../../lib/api';
 import { ProfilBadge, useProfilNames } from '../../lib/profils';
 import { categoryLabel } from '../../lib/labels';
-import { useDictation } from '../../lib/useDictation';
+import { useSpeechInput } from '../../lib/useSpeechInput';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import PremiumGate from '../../components/PremiumGate';
 
@@ -23,9 +23,14 @@ function CaptureScreen() {
   const [loading,    setLoading]    = useState(false);
   const [result,     setResult]     = useState<{ category: string; profilLie: string | null } | null>(null);
 
-  const { listening, transcript, setTranscript, start, stop: stopListening } = useDictation(text => {
-    setEditedText(text);
-    setScreen('confirm');
+  const typeInputRef = useRef<TextInput>(null);
+  const { listening, transcript, setTranscript, start, stop: stopListening } = useSpeechInput({
+    screen: 'capture',
+    onFinal: text => {
+      setEditedText(text);
+      setScreen('confirm');
+    },
+    onWriteInstead: () => typeInputRef.current?.focus(),
   });
 
   function startListening() {
@@ -147,6 +152,7 @@ function CaptureScreen() {
 
             {!listening && (
               <TextInput
+                ref={typeInputRef}
                 style={styles.typeInput}
                 placeholder="Taper une tâche manuellement…"
                 placeholderTextColor="#666"

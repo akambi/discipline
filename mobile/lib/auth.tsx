@@ -15,6 +15,8 @@ interface AuthContextType {
   user:    AuthUser | null;
   loading: boolean;
   signIn:  (userData: AuthUser) => Promise<void>;
+  /** Met à jour l'utilisateur gardé en mémoire (ex. fuseau corrigé). */
+  updateUser: (patch: Partial<Omit<AuthUser, 'token'>>) => Promise<void>;
   /** skipServer : compte déjà supprimé côté serveur, rien à désinscrire. */
   signOut: (opts?: { skipServer?: boolean }) => Promise<void>;
 }
@@ -39,6 +41,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(userData);
   }
 
+  async function updateUser(patch: Partial<Omit<AuthUser, 'token'>>) {
+    const stored = await AsyncStorage.getItem('auth_user');
+    if (!stored) return;
+    const next = { ...JSON.parse(stored), ...patch };
+    await AsyncStorage.setItem('auth_user', JSON.stringify(next));
+    setUser(next);
+  }
+
   async function signOut(opts: { skipServer?: boolean } = {}) {
     // Le téléphone ne doit plus recevoir de rappels une fois déconnecté.
     // Best-effort : un échec réseau ne bloque jamais la déconnexion.
@@ -53,7 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signIn, updateUser, signOut }}>
       {children}
     </AuthContext.Provider>
   );

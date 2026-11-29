@@ -6,6 +6,8 @@ import { AuthProvider, useAuth } from '../lib/auth';
 import { ProfilNamesProvider } from '../lib/profils';
 import { PremiumProvider } from '../lib/premium';
 import { registerForPushNotifications } from '../lib/push';
+import { useTimezoneSync } from '../lib/useTimezoneSync';
+import { getDeviceTimezone } from '../lib/timezone';
 import { useNotificationRouting } from '../lib/notificationRouting';
 import { useCaptureQueueFlusher } from '../lib/captureQueue';
 
@@ -22,11 +24,12 @@ function RootLayoutInner() {
   const { user } = useAuth();
   useNotificationRouting();
   useCaptureQueueFlusher();
+  useTimezoneSync();
 
   useEffect(() => {
     if (!user) return;
-    registerForPushNotifications(user.timezone);
-  }, [user]);
+    registerForPushNotifications(getDeviceTimezone() ?? user.timezone);
+  }, [user?.userId]);
 
   return (
     <>

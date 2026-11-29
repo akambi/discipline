@@ -95,7 +95,9 @@ describe('push-confirmation', () => {
 
   test('RITUEL_ENABLED : push sur chaque appareil, même sans priorité du jour', async () => {
     process.env.RITUEL_ENABLED = 'true';
-    const { handler, sendExpoPush, ddbMock, lib } = setup([PREMIUM, FREE], []);
+    // Jour de revue ≠ aujourd'hui : sinon le texte est celui de la revue (le dimanche par défaut).
+    const pasRevue = { ...PREMIUM, jourRevue: (new Date().getUTCDay() + 1) % 7 };
+    const { handler, sendExpoPush, ddbMock, lib } = setup([pasRevue, FREE], []);
     await handler({});
     const sent = sendExpoPush.mock.calls.flatMap(c => c[0]);
     expect(sent.map(m => m.to).sort()).toEqual(['ExponentPushToken[android]', 'ExponentPushToken[ios]']);

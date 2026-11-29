@@ -195,7 +195,7 @@ function createRedeemHandler(deps) {
       return fail(reason, { code, userId: existing.userId });
     }
 
-    const user  = existing || { ...buildNewUser(email, now), createdVia: 'club' };
+    const user  = existing || { ...buildNewUser(email, now, body?.timezone, 'club'), createdVia: 'club' };
     const tz    = user.timezone || DEFAULT_TIMEZONE;
     const until = accessEndFromNow(item.durationDays, tz, now);
     const acquisition = {

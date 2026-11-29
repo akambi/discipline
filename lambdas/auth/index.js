@@ -6,6 +6,7 @@ const { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateComm
 const { SESClient, SendEmailCommand }                            = require('@aws-sdk/client-ses');
 const jwt                                                        = require('jsonwebtoken');
 const { v4: uuidv4 }                                             = require('uuid');
+const { canonicalTimezone, FALLBACK_TIMEZONE } = require('./timezone');
 const { createRedeemHandler }                                    = require('./redeem');
 
 const REGION              = process.env.DYNAMODB_REGION    || 'us-east-1';
@@ -124,7 +125,7 @@ async function handleMagicLink(body) {
 // ─── Verify — POST /auth/verify ───────────────────────────────────────────────
 
 async function handleVerify(body) {
-  const { token } = body;
+  const { token, timezone } = body;
   if (!token || typeof token !== 'string') {
     return respond(400, { error: 'Token requis' });
   }
@@ -151,7 +152,7 @@ async function handleVerify(body) {
     Item: { ...res.Item, ttl: 0 }, // Expired immediately — DynamoDB TTL will clean up
   }));
 
-  const session = await findOrCreateSession(email);
+  const session = await findOrCreateSession(email, timezone);
   return respond(200, session);
 }
 
@@ -159,12 +160,22 @@ async function handleVerify(body) {
 
 // Structure d'un nouveau compte : partagée par la connexion (magic link, code
 // de démo) et par l'activation d'un code partenaire (page /club).
-function buildNewUser(email, now = Date.now()) {
+// 1.5.1 : fuseau envoyé par l'app (ou la page /club) ; à défaut seulement
+// America/Toronto, journalisé. L'app le corrige ensuite à l'ouverture.
+function newUserTimezone(timezone, origin) {
+  const tz = canonicalTimezone(timezone);
+  if (tz) return tz;
+  console.log(JSON.stringify({ type: 'timezone_fallback', origin, received: typeof timezone === 'string' ? timezone.slice(0, 64) : null, fallback: FALLBACK_TIMEZONE }));
+  return FALLBACK_TIMEZONE;
+}
+
+function buildNewUser(email, now = Date.now(), timezone = null, origin = 'auth') {
   return {
     userId:        uuidv4(),
     email,
     prenom:        email.split('@')[0],
-    timezone:      'America/Montreal',
+    timezone:      newUserTimezone(timezone, origin),
+    timezoneSource: 'auto',
     expoPushToken: null,
     dateCreation:  new Date(now).toISOString(),
     profilsActifs: [],
@@ -175,7 +186,7 @@ function buildNewUser(email, now = Date.now()) {
   };
 }
 
-async function findOrCreateSession(email) {
+async function findOrCreateSession(email, timezone = null) {
   // Find or create user
   const userRes = await ddb.send(new QueryCommand({
     TableName: TABLE_USERS,
@@ -189,7 +200,7 @@ async function findOrCreateSession(email) {
   let isNew = false;
 
   if (!user) {
-    user = buildNewUser(email);
+    user = buildNewUser(email, Date.now(), timezone);
     user.firstLoginAt = user.dateCreation;
     await ddb.send(new PutCommand({ TableName: TABLE_USERS, Item: user }));
     isNew = true;
@@ -286,7 +297,7 @@ async function handleCode(body) {
   }
 
   await ddb.send(new DeleteCommand({ TableName: TABLE_TOKENS, Key: { token: DEMO_LOCKOUT_KEY } }));
-  const session = await findOrCreateSession(email);
+  const session = await findOrCreateSession(email, body.timezone);
   logDemo('success', { email, userId: session.userId, isNew: session.isNew });
   return respond(200, session);
 }

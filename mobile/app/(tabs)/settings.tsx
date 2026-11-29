@@ -8,7 +8,9 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { router, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuth } from '../../lib/auth';
-import { fetchMe, updateMe, deleteAccount, logEvent, syncSubscription } from '../../lib/api';
+import { fetchMe, updateMe, deleteAccount, logEvent, syncSubscription, updateTimezone } from '../../lib/api';
+import { getDeviceTimezone, timezoneLabel, type TimezoneSource } from '../../lib/timezone';
+import TimezonePicker from '../../components/TimezonePicker';
 import { usePremium } from '../../lib/premium';
 import { hasActivePremium, openManageSubscriptions, premiumEntitlement, restore, STORE_NAME } from '../../lib/purchases';
 import { subscriptionStatusLabel } from '../../lib/paywallText';
@@ -31,7 +33,7 @@ type NotifTimeKey = 'heureNotifMatin' | 'heureNotifSoir' | 'heureNotifConfirmati
 type NotifActiveKey = 'notifMatinActive' | 'notifMidiActive' | 'notifSoirActive' | 'notifConfirmationActive';
 
 export default function SettingsScreen() {
-  const { user, signOut } = useAuth();
+  const { user, signOut, updateUser } = useAuth();
   const { isPremium, customerInfo, server, setCustomerInfo, setServer, openPaywall, refresh: refreshPremium } = usePremium();
   const [restoring, setRestoring] = useState(false);
   const entitlement = premiumEntitlement(customerInfo);
@@ -51,6 +53,8 @@ export default function SettingsScreen() {
   const [notifSoirActive,         setNotifSoirActive]         = useState(true);
   const [notifConfirmationActive, setNotifConfirmationActive] = useState(true);
   const [deletingAccount,        setDeletingAccount]        = useState(false);
+  const [tzSource,               setTzSource]               = useState<TimezoneSource>('auto');
+  const [tzPickerOpen,           setTzPickerOpen]           = useState(false);
 
   useFocusEffect(useCallback(() => {
     refreshPremium();
@@ -64,8 +68,21 @@ export default function SettingsScreen() {
       setNotifMidiActive(me.notifMidiActive);
       setNotifSoirActive(me.notifSoirActive);
       setNotifConfirmationActive(me.notifConfirmationActive);
+      setTzSource(me.timezoneSource === 'manual' ? 'manual' : 'auto');
+      if (me.timezone && me.timezone !== user?.timezone) updateUser({ timezone: me.timezone }).catch(() => {});
     }).catch(() => {});
   }, []));
+
+  async function saveTimezone(tz: string, source: TimezoneSource, reset = false) {
+    setTzPickerOpen(false);
+    try {
+      const res = await updateTimezone(tz, source, reset);
+      setTzSource(res.timezoneSource);
+      await updateUser({ timezone: res.timezone });
+    } catch (e: any) {
+      Alert.alert('Fuseau horaire', "Impossible d'enregistrer le fuseau. Vérifie ta connexion et réessaie.");
+    }
+  }
 
   function onPickTime(key: NotifTimeKey, event: any, date?: Date) {
     if (Platform.OS === 'android') setOpenPicker(null);
@@ -270,10 +287,21 @@ export default function SettingsScreen() {
             <Text style={styles.label}>Prénom</Text>
             <Text style={styles.value}>{user?.prenom ?? '—'}</Text>
           </View>
-          <View style={styles.row}>
+          <TouchableOpacity style={styles.row} onPress={() => setTzPickerOpen(true)} accessibilityRole="button" accessibilityHint="Changer de fuseau horaire">
             <Text style={styles.label}>Fuseau horaire</Text>
-            <Text style={styles.value}>{user?.timezone ?? '—'}</Text>
-          </View>
+            <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
+              <Text style={styles.value}>{timezoneLabel(user?.timezone)}</Text>
+              <Text style={styles.hint}>{tzSource === 'manual' ? 'choisi manuellement' : 'détecté automatiquement'}</Text>
+            </View>
+          </TouchableOpacity>
+          <TimezonePicker
+            visible={tzPickerOpen}
+            current={user?.timezone ?? null}
+            source={tzSource}
+            onPick={tz => saveTimezone(tz, 'manual')}
+            onAuto={() => { const d = getDeviceTimezone(); if (d) saveTimezone(d, 'auto', true); }}
+            onClose={() => setTzPickerOpen(false)}
+          />
         </View>
 
         {/* Mon abonnement */}

@@ -1,0 +1,16 @@
+{
+  "review": "Revue",
+  "closeA11y": "Fermer le rituel",
+  "updateFailed": "Mise à jour impossible",
+  "loadFailed": "Impossible de charger ton bilan.",
+  "bilanTitle": "Qu'as-tu accompli aujourd'hui ?",
+  "nothingPlanned": "Rien de prévu aujourd'hui",
+  "toCapture": "Passer à la capture",
+  "next": "Suivant",
+  "preparing": "Je prépare ta journée de demain…",
+  "tomorrowTitle": "Ta journée de demain",
+  "stale": "Mise à jour en cours, tu les verras à 21 h",
+  "noPriorities": "Pas encore de priorités pour demain : ajoute des tâches à tes réalisations.",
+  "closing": "C'est noté. Ton signal rouge t'attend demain matin.",
+  "finish": "Terminer"
+}

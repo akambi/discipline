@@ -1,0 +1,16 @@
+{
+  "review": "Review",
+  "closeA11y": "Close check-in",
+  "updateFailed": "Couldn't update",
+  "loadFailed": "Couldn't load your day.",
+  "bilanTitle": "What did you get done today?",
+  "nothingPlanned": "Nothing planned today",
+  "toCapture": "Go to capture",
+  "next": "Next",
+  "preparing": "Preparing tomorrow…",
+  "tomorrowTitle": "Your day tomorrow",
+  "stale": "Updating — you'll see them at 9 PM",
+  "noPriorities": "No priorities for tomorrow yet: add tasks to your goals.",
+  "closing": "Got it. Your red signal will be waiting tomorrow morning.",
+  "finish": "Done"
+}

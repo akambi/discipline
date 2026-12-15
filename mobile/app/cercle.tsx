@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchCercleEvents, markCercleVu, CercleEvent } from '../lib/api';
+import { useTranslation } from 'react-i18next';
+import { formatRelative } from '../i18n/format';
 
 const TYPE_ICONS: Record<string, string> = {
   victoire:    '🏆',
@@ -11,22 +13,13 @@ const TYPE_ICONS: Record<string, string> = {
 };
 
 // Pas de date exacte affichée pour rester anonyme sur le rythme individuel —
-// seulement une distance relative ("il y a 3 jours").
-function formatRelative(dateIso: string): string {
-  const diffMs   = Date.now() - new Date(dateIso).getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  if (diffDays <= 0) return "aujourd'hui";
-  if (diffDays === 1) return 'il y a 1 jour';
-  if (diffDays < 30)  return `il y a ${diffDays} jours`;
-  const diffMonths = Math.floor(diffDays / 30);
-  if (diffMonths === 1) return 'il y a 1 mois';
-  return `il y a ${diffMonths} mois`;
-}
+// seulement une distance relative (« il y a 3 jours », i18n/format.ts).
 
 export default function CercleScreen() {
   const [events,  setEvents]  = useState<CercleEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const { t } = useTranslation();
 
   async function load() {
     try {
@@ -59,7 +52,7 @@ export default function CercleScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.header}>Mon Cercle</Text>
+        <Text style={styles.header}>{t('circle.title')}</Text>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>
@@ -77,7 +70,7 @@ export default function CercleScreen() {
           {events.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyIcon}>◎</Text>
-              <Text style={styles.emptyText}>Ton cercle n'a pas encore de nouvelles à partager</Text>
+              <Text style={styles.emptyText}>{t('circle.empty')}</Text>
             </View>
           ) : (
             events.map(renderEvent)

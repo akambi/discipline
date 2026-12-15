@@ -1,4 +1,5 @@
 import { Linking, Platform } from 'react-native';
+import i18n from '../i18n';
 import Purchases, {
   CustomerInfo, PurchasesEntitlementInfo, PurchasesOffering, PurchasesPackage,
   INTRO_ELIGIBILITY_STATUS, LOG_LEVEL, PURCHASES_ERROR_CODE,
@@ -120,7 +121,7 @@ export async function buy(pkg: PurchasesPackage): Promise<PurchaseOutcome> {
     return { status: 'success', info: customerInfo };
   } catch (e: any) {
     if (e?.userCancelled || e?.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR) return { status: 'cancelled' };
-    return { status: 'error', message: e?.message ?? 'Achat impossible' };
+    return { status: 'error', message: e?.message ?? i18n.t('paywall.buyFailed') };
   }
 }
 

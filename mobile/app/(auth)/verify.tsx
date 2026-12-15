@@ -3,15 +3,17 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } fr
 import { useLocalSearchParams, router } from 'expo-router';
 import { verifyMagicLink } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useTranslation } from 'react-i18next';
 
 export default function VerifyScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
   const { signIn } = useAuth();
+  const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) {
-      setError('Lien invalide — token manquant');
+      setError(t('auth.verify.missingToken'));
       return;
     }
     verifyMagicLink(token)
@@ -22,20 +24,20 @@ export default function VerifyScreen() {
           email:    data.email,
           prenom:   data.prenom,
           timezone: data.timezone,
-        });
+        }, { language: data.language });
         router.replace(data.isNew ? '/(onboarding)/welcome' : '/(tabs)');
       })
-      .catch(e => setError(e.message ?? 'Lien invalide ou expiré'));
+      .catch(e => setError(e.message ?? t('auth.verify.invalid')));
   }, [token]);
 
   if (error) {
     return (
       <View style={styles.container}>
         <Text style={styles.emoji}>❌</Text>
-        <Text style={styles.title}>Lien invalide</Text>
+        <Text style={styles.title}>{t('auth.verify.invalidTitle')}</Text>
         <Text style={styles.subtitle}>{error}</Text>
         <TouchableOpacity style={styles.btn} onPress={() => router.replace('/(auth)')}>
-          <Text style={styles.btnText}>Demander un nouveau lien</Text>
+          <Text style={styles.btnText}>{t('auth.verify.newLink')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -44,7 +46,7 @@ export default function VerifyScreen() {
   return (
     <View style={styles.container}>
       <ActivityIndicator size="large" color="#6c63ff" />
-      <Text style={styles.msg}>Connexion en cours…</Text>
+      <Text style={styles.msg}>{t('auth.verify.signingIn')}</Text>
     </View>
   );
 }

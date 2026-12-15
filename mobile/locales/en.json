@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "RedSignal",
+    "NSSpeechRecognitionUsageDescription": "RedSignal turns your voice into text to create your tasks.",
+    "NSMicrophoneUsageDescription": "RedSignal uses the microphone so you can dictate your tasks.",
+    "NSPhotoLibraryUsageDescription": "RedSignal doesn't access your photo library. The app never asks for this permission."
+  },
+  "android": {
+    "app_name": "RedSignal"
+  }
+}

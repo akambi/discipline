@@ -9,6 +9,7 @@
 // notifications sans remise à zéro explicite.
 
 const { storeActive } = require('./premium');
+const { t, userLanguage, formatShortDate } = require('./i18n');
 
 const DEFAULT_TIMEZONE = 'America/Montreal';
 const NOTICE_DAYS      = { j3: 3, j0: 0 };
@@ -61,15 +62,18 @@ function formatDayMonth(iso, tz) {
 // L'essai n'est mentionné que si l'utilisateur n'a jamais eu d'abonnement
 // (éligibilité probable) ; la durée est configurable (TRIAL_DAYS_LABEL).
 function noticeMessage(user, notice, env = process.env) {
+  const lang = userLanguage(user);
   const trialDays = String(env.TRIAL_DAYS_LABEL ?? '7').trim();
   const offer = !user.abonnement && trialDays
-    ? `Continue avec RedSignal Premium : ${trialDays} jours d'essai gratuit.`
-    : 'Continue avec RedSignal Premium.';
+    ? t(lang, 'notice.offerTrial', { days: trialDays })
+    : t(lang, 'notice.offer');
   const when = notice.kind === 'j0'
-    ? 'Ton accès offert se termine aujourd\'hui.'
-    : `Ton accès offert se termine le ${formatDayMonth(user.complimentaryUntil, user.timezone)}.`;
+    ? t(lang, 'notice.endsToday')
+    : t(lang, 'notice.endsOn', {
+      date: lang === 'en' ? formatShortDate('en', user.complimentaryUntil, user.timezone || DEFAULT_TIMEZONE) : formatDayMonth(user.complimentaryUntil, user.timezone),
+    });
   return {
-    title: 'RedSignal Premium',
+    title: t(lang, 'notice.title'),
     body:  `${when} ${offer}`,
     data:  { screen: 'paywall', source: 'expiration' },
   };

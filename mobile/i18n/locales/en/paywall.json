@@ -1,0 +1,25 @@
+{
+  "benefits": {
+    "0": "🎙️  Unlimited voice capture for your tasks",
+    "1": "🔥  Your daily top 3, calculated every evening",
+    "2": "⏰  Morning, midday and evening reminders (push or text)",
+    "3": "💡  Task ideas for every goal"
+  },
+  "pendingTitle": "Purchase pending",
+  "pendingBody": "The store is still confirming your purchase. Your access will turn on as soon as it's confirmed.",
+  "buyFailed": "Couldn't complete the purchase",
+  "annual": "Yearly",
+  "monthly": "Monthly",
+  "recommended": "Recommended",
+  "save": "Save {{percent}}%",
+  "perYear": "year",
+  "perMonth": "month",
+  "perMonthEquiv": "just {{price}} per month",
+  "subtitle": "Stay focused on what really matters.",
+  "unavailable": "Plans aren't available right now. Check your connection and try again.",
+  "chargedAfterTrial": "Payment will be charged to your {{store}} account at the end of the trial.",
+  "chargedNow": "Payment will be charged to your {{store}} account when you confirm the purchase.",
+  "renewal": "Your subscription renews automatically unless cancelled at least 24 hours before the end of the current period. You can manage or cancel it in your {{store}} account settings.",
+  "terms": "Terms of Use",
+  "privacy": "Privacy Policy"
+}

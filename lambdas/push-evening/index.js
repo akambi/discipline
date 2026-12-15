@@ -29,6 +29,7 @@ const ddb    = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION }
 const lambda = new LambdaClient({ region: REGION });
 
 // Reuse expo-push helper (same code — could be a shared layer in production)
+const { t, userLanguage } = require('./i18n');
 const { sendExpoPush } = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
 const { messagesFor, handleTickets, hasPushToken } = require('./push-tokens');
@@ -145,7 +146,7 @@ exports.handler = async () => {
     if (signaux.length === 0) continue;
 
     messages.push(...messagesFor(user, {
-      title: 'Tes 3 priorités de demain',
+      title: t(userLanguage(user), 'push.evening.title'),
       body:  formatSignauxSummary(signaux),
       data:  { screen: 'priorities' },
     }));

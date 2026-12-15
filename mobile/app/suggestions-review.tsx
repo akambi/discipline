@@ -5,11 +5,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchSuggestions, fetchProfils, Suggestion } from '../lib/api';
 import SuggestionsChecklist from '../components/SuggestionsChecklist';
 import { displayNameOf } from '../lib/profils';
+import { useTranslation } from 'react-i18next';
 
 export default function SuggestionsReviewScreen() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [profilNoms,  setProfilNoms]  = useState<Record<string, string>>({});
   const [loading,     setLoading]     = useState(true);
+  const { t } = useTranslation();
 
   useFocusEffect(useCallback(() => {
     Promise.all([fetchSuggestions(), fetchProfils()])
@@ -19,14 +21,14 @@ export default function SuggestionsReviewScreen() {
           pRes.profils.map(p => [p.profilId, displayNameOf(p)])
         ));
       })
-      .catch((e: any) => Alert.alert('Erreur', e.message))
+      .catch((e: any) => Alert.alert(t('common.error'), e.message))
       .finally(() => setLoading(false));
   }, []));
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.header}>Nouvelles idées de tâches</Text>
+        <Text style={styles.header}>{t('suggestions.title')}</Text>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>
@@ -36,7 +38,7 @@ export default function SuggestionsReviewScreen() {
         <ActivityIndicator color="#6c63ff" style={{ marginTop: 60 }} />
       ) : suggestions.length === 0 ? (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyText}>Aucune suggestion en attente.</Text>
+          <Text style={styles.emptyText}>{t('suggestions.empty')}</Text>
         </View>
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20 }}>

@@ -5,12 +5,15 @@ import { useAuth } from '../../lib/auth';
 import { usePremium } from '../../lib/premium';
 import { useProfilNames } from '../../lib/profils';
 import { fetchMe } from '../../lib/api';
+import { useTranslation } from 'react-i18next';
+import { adoptServerLanguage } from '../../lib/languageSync';
 import { markOnboardingResumeDone, onboardingResumeDone, onboardingRoute } from '../../lib/onboarding';
 
 const EXPIRATION_PAYWALL_MS = 7 * 86400 * 1000;
 
 export default function TabsLayout() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const { isPremium, ready, server, openPaywall, paywallShownThisLaunch, markPaywallShown } = usePremium();
   const { loaded: profilsLoaded, count: profilCount } = useProfilNames();
   // 1.5.0 : onboarding non terminé (app fermée en cours) → reprise, une fois par lancement.
@@ -21,6 +24,8 @@ export default function TabsLayout() {
     let cancelled = false;
     fetchMe()
       .then(async me => {
+        // 1.6.0 : langue changée sur un autre appareil, ou choix en attente d'envoi.
+        await adoptServerLanguage(me.language).catch(() => {});
         const route = await onboardingRoute(me.onboardingStep);
         if (cancelled) return;
         markOnboardingResumeDone();
@@ -67,7 +72,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Capturer',
+          title: t('tabs.capture'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="mic" size={size} color={color} />
           ),
@@ -76,7 +81,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="tasks"
         options={{
-          title: 'Tâches',
+          title: t('tabs.tasks'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="list" size={size} color={color} />
           ),
@@ -85,7 +90,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="priorities"
         options={{
-          title: 'Priorités',
+          title: t('tabs.priorities'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="flame" size={size} color={color} />
           ),
@@ -94,7 +99,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="settings"
         options={{
-          title: 'Réglages',
+          title: t('tabs.settings'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="settings-outline" size={size} color={color} />
           ),

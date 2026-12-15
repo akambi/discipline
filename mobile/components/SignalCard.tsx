@@ -1,12 +1,19 @@
 import { View, Text, StyleSheet } from 'react-native';
 import type { Signal } from '../lib/api';
 import { ProfilBadge } from '../lib/profils';
+import i18n from '../i18n';
 
-export const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  critique:    { bg: '#450a0a', text: '#f87171', label: '🔴 Critique' },
-  important:   { bg: '#1c1917', text: '#fb923c', label: '🟠 Important' },
-  opportunite: { bg: '#0f2c1f', text: '#4ade80', label: '🟢 Opportunité' },
+export const SIGNAL_STYLES: Record<string, { bg: string; text: string }> = {
+  critique:    { bg: '#450a0a', text: '#f87171' },
+  important:   { bg: '#1c1917', text: '#fb923c' },
+  opportunite: { bg: '#0f2c1f', text: '#4ade80' },
 };
+
+/** Libellé d'un niveau de signal (« 🔴 Critique » / « 🔴 Critical »). */
+export function signalLabel(kind: string | null | undefined): string {
+  const k = kind === 'critique' || kind === 'important' ? kind : 'opportunite';
+  return i18n.t(`signal.${k}`);
+}
 
 /** Carte d'une priorité — écran Priorités et étape « Demain » du rituel. */
 export default function SignalCard({ signal, index }: { signal: Signal; index: number }) {
@@ -15,7 +22,7 @@ export default function SignalCard({ signal, index }: { signal: Signal; index: n
     <View style={[styles.card, { backgroundColor: style.bg }]}>
       <View style={styles.cardHeader}>
         <Text style={[styles.rank, { color: style.text }]}>#{index + 1}</Text>
-        <Text style={[styles.signalLabel, { color: style.text }]}>{style.label}</Text>
+        <Text style={[styles.signalLabel, { color: style.text }]}>{signalLabel(signal.signal)}</Text>
         <ProfilBadge profilId={signal.profilLie} style={styles.profilBadge} />
       </View>
       <Text style={styles.content}>{signal.content}</Text>

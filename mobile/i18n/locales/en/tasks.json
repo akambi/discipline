@@ -1,0 +1,19 @@
+{
+  "filters": {
+    "all": "All",
+    "en_cours": "In progress",
+    "complete": "Done"
+  },
+  "title": "My tasks",
+  "search": "Search…",
+  "a11yHint": "Edit or delete",
+  "task": "Task",
+  "emptyContent": "The text can't be empty.",
+  "deleteTitle": "Delete this task?",
+  "deleteBody": "“{{content}}” will be deleted, including from your priorities.",
+  "empty": "No tasks",
+  "emptySearch": "No tasks for “{{search}}”",
+  "editTitle": "Edit task",
+  "linkedGoal": "Linked goal",
+  "none": "None"
+}

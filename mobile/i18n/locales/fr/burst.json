@@ -1,0 +1,22 @@
+{
+  "suggestions": {
+    "0": "Une tâche qui attend ?",
+    "1": "Une idée de projet ?",
+    "2": "Un appel à passer ?",
+    "3": "Une chose qui te trotte dans la tête ?"
+  },
+  "title": "Qu'as-tu en tête ?",
+  "section": "Capturé ce soir",
+  "done": "J'ai tout vidé",
+  "notSaved": "Tâche non enregistrée",
+  "deleteFailed": "Suppression impossible",
+  "stopDictation": "Arrêter la dictée",
+  "dictate": "Dicter une tâche",
+  "speakNow": "Parle maintenant…",
+  "placeholder": "Écris ou dicte une tâche…",
+  "queued_one": "📡 {{count}} tâche sera envoyée dès que possible",
+  "queued_other": "📡 {{count}} tâches seront envoyées dès que possible",
+  "sending": "envoi…",
+  "offline": "hors ligne · en attente",
+  "deleteTask": "Supprimer cette tâche"
+}

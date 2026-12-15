@@ -15,6 +15,10 @@ import { usePremium } from '../../lib/premium';
 import { hasActivePremium, openManageSubscriptions, premiumEntitlement, restore, STORE_NAME } from '../../lib/purchases';
 import { subscriptionStatusLabel } from '../../lib/paywallText';
 import RealisationsSection from '../../components/RealisationsSection';
+import { useTranslation } from 'react-i18next';
+import { LANGUAGES, locale, type Language } from '../../i18n';
+import { formatTime } from '../../i18n/format';
+import { chooseLanguage } from '../../lib/languageSync';
 
 const E164_RE = /^\+[1-9]\d{7,14}$/;
 
@@ -34,10 +38,13 @@ type NotifActiveKey = 'notifMatinActive' | 'notifMidiActive' | 'notifSoirActive'
 
 export default function SettingsScreen() {
   const { user, signOut, updateUser } = useAuth();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language as Language;
+  const [langPickerOpen, setLangPickerOpen] = useState(false);
   const { isPremium, customerInfo, server, setCustomerInfo, setServer, openPaywall, refresh: refreshPremium } = usePremium();
   const [restoring, setRestoring] = useState(false);
   const entitlement = premiumEntitlement(customerInfo);
-  const subStatus   = subscriptionStatusLabel(entitlement, server);
+  const subStatus   = subscriptionStatusLabel(entitlement, server, lang);
   // Abonnement store qui se renouvelle : la suppression du compte ne l'annule pas.
   const storeSubscriptionRenews = !!entitlement?.isActive && entitlement.willRenew;
 
@@ -80,7 +87,7 @@ export default function SettingsScreen() {
       setTzSource(res.timezoneSource);
       await updateUser({ timezone: res.timezone });
     } catch (e: any) {
-      Alert.alert('Fuseau horaire', "Impossible d'enregistrer le fuseau. Vérifie ta connexion et réessaie.");
+      Alert.alert(t('settings.timezone'), t('settings.tzSaveFailed'));
     }
   }
 
@@ -96,7 +103,7 @@ export default function SettingsScreen() {
 
   async function saveSchedule() {
     if (phoneNumber && !E164_RE.test(phoneNumber)) {
-      Alert.alert('Numéro invalide', 'Format attendu : +15145551234 (E.164)');
+      Alert.alert(t('settings.invalidPhone'), t('settings.phoneFormat'));
       return;
     }
     setSavingSchedule(true);
@@ -108,9 +115,9 @@ export default function SettingsScreen() {
         heureRappelSignal,
         phoneNumber: phoneNumber || null,
       });
-      Alert.alert('Enregistré', 'Tes horaires de notification ont été mis à jour.');
+      Alert.alert(t('settings.saved'), t('settings.scheduleSaved'));
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setSavingSchedule(false);
     }
@@ -127,19 +134,13 @@ export default function SettingsScreen() {
     NOTIF_ACTIVE_SETTERS[key](value);
     updateMe({ [key]: value }).catch((e: any) => {
       NOTIF_ACTIVE_SETTERS[key](!value); // revert on failure
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     });
   }
 
   const CRITICAL_NOTIF_WARNINGS: Partial<Record<NotifActiveKey, { title: string; message: string }>> = {
-    notifMatinActive: {
-      title: 'Désactiver le rappel du matin ?',
-      message: 'Le rappel du matin t\'annonce tes 3 priorités du jour. Sans lui, tu risques de perdre le fil. Es-tu sûr de vouloir le désactiver ?',
-    },
-    notifSoirActive: {
-      title: 'Désactiver l\'annonce du soir ?',
-      message: 'L\'annonce du soir te prépare tes priorités du lendemain. Sans elle, tu démarreras ta journée sans direction claire. Es-tu sûr de vouloir la désactiver ?',
-    },
+    notifMatinActive: { title: t('settings.warnMorningTitle'), message: t('settings.warnMorningBody') },
+    notifSoirActive:  { title: t('settings.warnEveningTitle'), message: t('settings.warnEveningBody') },
   };
 
   function toggleNotifActive(key: NotifActiveKey, value: boolean) {
@@ -149,8 +150,8 @@ export default function SettingsScreen() {
         criticalWarning.title,
         criticalWarning.message,
         [
-          { text: 'Annuler', style: 'cancel' },
-          { text: 'Désactiver quand même', style: 'destructive', onPress: () => applyToggleOff(key, value) },
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('settings.disableAnyway'), style: 'destructive', onPress: () => applyToggleOff(key, value) },
         ],
       );
       return;
@@ -167,11 +168,11 @@ export default function SettingsScreen() {
         .every(k => (k === key ? value : current[k]) === false);
       if (allOff) {
         Alert.alert(
-          'Tout désactiver ?',
-          'Sans aucun rappel actif, RedSignal ne pourra plus t\'aider à rester concentré sur tes réalisations. Es-tu sûr de vouloir tout désactiver ?',
+          t('settings.allOffTitle'),
+          t('settings.allOffBody'),
           [
-            { text: 'Annuler', style: 'cancel' },
-            { text: 'Confirmer', style: 'destructive', onPress: () => applyNotifActive(key, value) },
+            { text: t('common.cancel'), style: 'cancel' },
+            { text: t('common.confirm'), style: 'destructive', onPress: () => applyNotifActive(key, value) },
           ],
         );
         return;
@@ -190,22 +191,22 @@ export default function SettingsScreen() {
       if (found) {
         const { premium } = await syncSubscription().catch(() => ({ premium: null as any }));
         if (premium) setServer(premium);
-        Alert.alert('Achats restaurés', 'Ton abonnement Premium est actif.');
+        Alert.alert(t('settings.restored'), t('settings.restoredBody'));
       } else {
-        Alert.alert('Aucun achat à restaurer', `Aucun abonnement actif n'a été trouvé pour ce compte ${STORE_NAME}.`);
+        Alert.alert(t('settings.nothingToRestore'), t('settings.nothingToRestoreBody', { store: STORE_NAME }));
       }
     } catch (e: any) {
-      Alert.alert('Restauration impossible', e?.message ?? 'Réessaie plus tard.');
+      Alert.alert(t('settings.restoreFailed'), e?.message ?? t('settings.tryLater'));
     } finally {
       setRestoring(false);
     }
   }
 
   function handleSignOut() {
-    Alert.alert('Se déconnecter', 'Confirmer la déconnexion ?', [
-      { text: 'Annuler', style: 'cancel' },
+    Alert.alert(t('settings.signOut'), t('settings.signOutConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Se déconnecter',
+        text: t('settings.signOut'),
         style: 'destructive',
         onPress: async () => {
           await signOut();
@@ -221,12 +222,12 @@ export default function SettingsScreen() {
   function handleDeleteAccount() {
     if (storeSubscriptionRenews) {
       Alert.alert(
-        'Ton abonnement reste actif',
-        `Supprimer ton compte n'annule pas ton abonnement. Annule-le dans les réglages ${STORE_NAME} pour ne plus être facturé.`,
+        t('settings.subStillActive'),
+        t('settings.subStillActiveBody', { store: STORE_NAME }),
         [
-          { text: 'Annuler', style: 'cancel' },
-          { text: 'Gérer mon abonnement', onPress: () => { openManageSubscriptions(); } },
-          { text: 'Continuer', style: 'destructive', onPress: askDeleteAccount },
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('settings.manageSub'), onPress: () => { openManageSubscriptions(); } },
+          { text: t('common.continue'), style: 'destructive', onPress: askDeleteAccount },
         ],
       );
       return;
@@ -236,22 +237,22 @@ export default function SettingsScreen() {
 
   function askDeleteAccount() {
     Alert.alert(
-      'Supprimer ton compte ?',
-      'Toutes tes tâches, réalisations, priorités et préférences seront définitivement effacées.',
+      t('settings.deleteTitle'),
+      t('settings.deleteBody'),
       [
-        { text: 'Annuler', style: 'cancel' },
-        { text: 'Continuer', style: 'destructive', onPress: confirmDeleteAccount },
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('common.continue'), style: 'destructive', onPress: confirmDeleteAccount },
       ],
     );
   }
 
   function confirmDeleteAccount() {
     Alert.alert(
-      'Action irréversible',
-      'Ton compte et toutes tes données seront supprimés. Confirmer la suppression ?',
+      t('settings.irreversible'),
+      t('settings.irreversibleBody'),
       [
-        { text: 'Annuler', style: 'cancel' },
-        { text: 'Supprimer définitivement', style: 'destructive', onPress: performDeleteAccount },
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('settings.deleteForever'), style: 'destructive', onPress: performDeleteAccount },
       ],
     );
   }
@@ -262,36 +263,60 @@ export default function SettingsScreen() {
       await deleteAccount();
     } catch (e: any) {
       setDeletingAccount(false);
-      Alert.alert('Erreur', `${e.message ?? 'Suppression impossible'}\n\nTon compte n'a pas été supprimé, tu peux réessayer.`);
+      Alert.alert(t('common.error'), t('settings.deleteNotDone', { error: e.message ?? t('settings.deleteFailed') }));
       return;
     }
     await signOut({ skipServer: true });
     setDeletingAccount(false);
     router.replace('/(auth)');
-    Alert.alert('Compte supprimé', 'Ton compte et toutes tes données ont été supprimés.');
+    Alert.alert(t('settings.deleted'), t('settings.deletedBody'));
   }
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.header}>Réglages</Text>
+      <Text style={styles.header}>{t('settings.title')}</Text>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
 
         {/* Profile */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Profil</Text>
+          <Text style={styles.sectionTitle}>{t('settings.profile')}</Text>
           <View style={styles.row}>
-            <Text style={styles.label}>Email</Text>
+            <Text style={styles.label}>{t('settings.email')}</Text>
             <Text style={styles.value}>{user?.email ?? '—'}</Text>
           </View>
           <View style={styles.row}>
-            <Text style={styles.label}>Prénom</Text>
+            <Text style={styles.label}>{t('settings.firstName')}</Text>
             <Text style={styles.value}>{user?.prenom ?? '—'}</Text>
           </View>
-          <TouchableOpacity style={styles.row} onPress={() => setTzPickerOpen(true)} accessibilityRole="button" accessibilityHint="Changer de fuseau horaire">
-            <Text style={styles.label}>Fuseau horaire</Text>
+          <TouchableOpacity style={styles.row} onPress={() => setLangPickerOpen(true)} accessibilityRole="button" accessibilityHint={t('settings.languageHint')}>
+            <Text style={styles.label}>{t('settings.language')}</Text>
+            <Text style={styles.value}>{t(`common.languages.${lang}`)} ›</Text>
+          </TouchableOpacity>
+          <Modal visible={langPickerOpen} transparent animationType="fade" onRequestClose={() => setLangPickerOpen(false)}>
+            <TouchableOpacity style={styles.langOverlay} activeOpacity={1} onPress={() => setLangPickerOpen(false)}>
+              <View style={styles.langModal}>
+                <Text style={styles.langTitle}>{t('settings.language')}</Text>
+                {LANGUAGES.map(l => (
+                  <TouchableOpacity
+                    key={l}
+                    style={styles.langRow}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: l === lang }}
+                    onPress={() => { setLangPickerOpen(false); if (l !== lang) chooseLanguage(l, true); }}
+                  >
+                    <Text style={[styles.langText, l === lang && styles.langSelected]}>
+                      {t(`common.languages.${l}`)}{l === lang ? '  ✓' : ''}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </TouchableOpacity>
+          </Modal>
+          <TouchableOpacity style={styles.row} onPress={() => setTzPickerOpen(true)} accessibilityRole="button" accessibilityHint={t('settings.timezoneHint')}>
+            <Text style={styles.label}>{t('settings.timezone')}</Text>
             <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
-              <Text style={styles.value}>{timezoneLabel(user?.timezone)}</Text>
-              <Text style={styles.hint}>{tzSource === 'manual' ? 'choisi manuellement' : 'détecté automatiquement'}</Text>
+              <Text style={styles.value}>{timezoneLabel(user?.timezone, lang)}</Text>
+              <Text style={styles.hint}>{tzSource === 'manual' ? t('settings.tzManual') : t('settings.tzAuto')}</Text>
             </View>
           </TouchableOpacity>
           <TimezonePicker
@@ -306,7 +331,7 @@ export default function SettingsScreen() {
 
         {/* Mon abonnement */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Mon abonnement</Text>
+          <Text style={styles.sectionTitle}>{t('settings.subscription')}</Text>
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Text style={styles.subTitle}>{subStatus.title}</Text>
@@ -315,18 +340,18 @@ export default function SettingsScreen() {
           </View>
           {!isPremium && (
             <TouchableOpacity style={styles.subBtn} onPress={() => openPaywall('settings')}>
-              <Text style={styles.subBtnPrimary}>Découvrir Premium</Text>
+              <Text style={styles.subBtnPrimary}>{t('settings.discoverPremium')}</Text>
             </TouchableOpacity>
           )}
           {entitlement && (
             <TouchableOpacity style={styles.subBtn} onPress={() => { openManageSubscriptions(); }}>
-              <Text style={styles.subBtnText}>Gérer / annuler mon abonnement</Text>
+              <Text style={styles.subBtnText}>{t('settings.manageCancel')}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity style={styles.subBtn} onPress={handleRestore} disabled={restoring}>
             {restoring
               ? <ActivityIndicator color="#6c63ff" />
-              : <Text style={styles.subBtnText}>Restaurer mes achats</Text>}
+              : <Text style={styles.subBtnText}>{t('settings.restore')}</Text>}
           </TouchableOpacity>
         </View>
 
@@ -336,21 +361,21 @@ export default function SettingsScreen() {
         {/* Notifications — en lecture seule sans Premium (rappels non envoyés côté serveur) */}
         {!isPremium && (
           <TouchableOpacity style={styles.lockedBanner} onPress={() => openPaywall('locked_feature')}>
-            <Text style={styles.lockedBannerText}>🔒 Les rappels sont réservés à Premium. Découvrir Premium ›</Text>
+            <Text style={styles.lockedBannerText}>{t('settings.lockedBanner')}</Text>
           </TouchableOpacity>
         )}
         <View style={[styles.section, !isPremium && styles.sectionLocked]} pointerEvents={isPremium ? 'auto' : 'none'}>
-          <Text style={styles.sectionTitle}>Notifications</Text>
+          <Text style={styles.sectionTitle}>{t('settings.notifications')}</Text>
           <View style={styles.row}>
-            <Text style={styles.hint}>Active ou désactive chaque rappel individuellement, et ajuste son heure.</Text>
+            <Text style={styles.hint}>{t('settings.notifHint')}</Text>
           </View>
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Rappel du matin</Text>
+              <Text style={styles.label}>{t('settings.morning')}</Text>
             </View>
             <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureNotifMatin' ? null : 'heureNotifMatin')}>
-              <Text style={styles.value}>{heureNotifMatin}</Text>
+              <Text style={styles.value}>{formatTime(heureNotifMatin)}</Text>
             </TouchableOpacity>
             <Switch
               value={notifMatinActive}
@@ -364,6 +389,7 @@ export default function SettingsScreen() {
             <DateTimePicker
               value={hhmmToDate(heureNotifMatin)}
               mode="time"
+              locale={locale()}
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={(e, d) => onPickTime('heureNotifMatin', e, d)}
             />
@@ -371,10 +397,10 @@ export default function SettingsScreen() {
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Annonce du soir</Text>
+              <Text style={styles.label}>{t('settings.evening')}</Text>
             </View>
             <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureNotifSoir' ? null : 'heureNotifSoir')}>
-              <Text style={styles.value}>{heureNotifSoir}</Text>
+              <Text style={styles.value}>{formatTime(heureNotifSoir)}</Text>
             </TouchableOpacity>
             <Switch
               value={notifSoirActive}
@@ -388,6 +414,7 @@ export default function SettingsScreen() {
             <DateTimePicker
               value={hhmmToDate(heureNotifSoir)}
               mode="time"
+              locale={locale()}
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={(e, d) => onPickTime('heureNotifSoir', e, d)}
             />
@@ -395,10 +422,10 @@ export default function SettingsScreen() {
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Rituel de fin de journée</Text>
+              <Text style={styles.label}>{t('settings.ritual')}</Text>
             </View>
             <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureNotifConfirmation' ? null : 'heureNotifConfirmation')}>
-              <Text style={styles.value}>{heureNotifConfirmation}</Text>
+              <Text style={styles.value}>{formatTime(heureNotifConfirmation)}</Text>
             </TouchableOpacity>
             <Switch
               value={notifConfirmationActive}
@@ -412,22 +439,23 @@ export default function SettingsScreen() {
             <DateTimePicker
               value={hhmmToDate(heureNotifConfirmation)}
               mode="time"
+              locale={locale()}
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={(e, d) => onPickTime('heureNotifConfirmation', e, d)}
             />
           )}
           {!notifConfirmationActive && (
             <View style={styles.row}>
-              <Text style={styles.hint}>Tu ne recevras plus ce rappel</Text>
+              <Text style={styles.hint}>{t('settings.noLonger')}</Text>
             </View>
           )}
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Rappel du signal critique (midi)</Text>
+              <Text style={styles.label}>{t('settings.midday')}</Text>
             </View>
             <TouchableOpacity onPress={() => setOpenPicker(openPicker === 'heureRappelSignal' ? null : 'heureRappelSignal')}>
-              <Text style={styles.value}>{heureRappelSignal}</Text>
+              <Text style={styles.value}>{formatTime(heureRappelSignal)}</Text>
             </TouchableOpacity>
             <Switch
               value={notifMidiActive}
@@ -441,20 +469,21 @@ export default function SettingsScreen() {
             <DateTimePicker
               value={hhmmToDate(heureRappelSignal)}
               mode="time"
+              locale={locale()}
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={(e, d) => onPickTime('heureRappelSignal', e, d)}
             />
           )}
           {!notifMidiActive && (
             <View style={styles.row}>
-              <Text style={styles.hint}>Tu ne recevras plus ce rappel</Text>
+              <Text style={styles.hint}>{t('settings.noLonger')}</Text>
             </View>
           )}
 
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Téléphone (optionnel)</Text>
-              <Text style={styles.hint}>Si renseigné, le rituel du soir arrive par SMS plutôt que par notification.</Text>
+              <Text style={styles.label}>{t('settings.phone')}</Text>
+              <Text style={styles.hint}>{t('settings.phoneHint')}</Text>
               <TextInput
                 style={styles.input}
                 value={phoneNumber}
@@ -472,19 +501,19 @@ export default function SettingsScreen() {
             onPress={saveSchedule}
             disabled={savingSchedule}
           >
-            <Text style={styles.saveBtnText}>{savingSchedule ? 'Enregistrement…' : 'Enregistrer'}</Text>
+            <Text style={styles.saveBtnText}>{savingSchedule ? t('common.saving') : t('common.save')}</Text>
           </TouchableOpacity>
         </View>
 
         {/* Info */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Système</Text>
+          <Text style={styles.sectionTitle}>{t('settings.system')}</Text>
           <View style={styles.row}>
-            <Text style={styles.label}>Version</Text>
+            <Text style={styles.label}>{t('settings.version')}</Text>
             <Text style={styles.value}>{Constants.expoConfig?.version ?? '—'}</Text>
           </View>
           <View style={styles.row}>
-            <Text style={styles.label}>User ID</Text>
+            <Text style={styles.label}>{t('settings.userId')}</Text>
             <Text style={[styles.value, styles.mono]} numberOfLines={1} ellipsizeMode="middle">
               {user?.userId ?? '—'}
             </Text>
@@ -493,7 +522,7 @@ export default function SettingsScreen() {
 
         {/* Sign out */}
         <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} disabled={deletingAccount}>
-          <Text style={styles.signOutText}>Se déconnecter</Text>
+          <Text style={styles.signOutText}>{t('settings.signOut')}</Text>
         </TouchableOpacity>
 
         {/* Delete account — en bas, volontairement discret */}
@@ -505,7 +534,7 @@ export default function SettingsScreen() {
         >
           {deletingAccount
             ? <ActivityIndicator color="#f87171" />
-            : <Text style={styles.deleteAccountText}>Supprimer mon compte</Text>}
+            : <Text style={styles.deleteAccountText}>{t('settings.deleteAccount')}</Text>}
         </TouchableOpacity>
 
       </ScrollView>
@@ -515,6 +544,12 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  langOverlay:  { flex: 1, backgroundColor: '#000a', justifyContent: 'center', padding: 32 },
+  langModal:    { backgroundColor: '#16213e', borderRadius: 16, padding: 20 },
+  langTitle:    { color: '#fff', fontSize: 18, fontWeight: '700', marginBottom: 8 },
+  langRow:      { paddingVertical: 14 },
+  langText:     { color: '#ccc', fontSize: 17 },
+  langSelected: { color: '#fff', fontWeight: '700' },
   container:    { flex: 1, backgroundColor: '#1a1a2e' },
   header:       { fontSize: 26, fontWeight: '700', color: '#fff', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 },
   section: {

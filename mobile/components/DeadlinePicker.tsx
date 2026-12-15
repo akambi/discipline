@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatDeadline } from '../lib/labels';
+import { useTranslation } from 'react-i18next';
+import { locale } from '../i18n';
 
 // Échéance (1.5.0) : sélecteur de date natif, aucune date passée possible,
 // option « Pas d'échéance ». Valeur au format AAAA-MM-JJ (jour civil local).
@@ -21,12 +23,14 @@ function today() {
   return d;
 }
 
-export default function DeadlinePicker({ value, onChange, label = 'Échéance' }: {
+export default function DeadlinePicker({ value, onChange, label: labelProp }: {
   value: string | null;
   onChange: (value: string | null) => void;
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const { t } = useTranslation();
+  const label = labelProp ?? t('deadline.label');
   const min = today();
   // Une échéance déjà passée (donnée ancienne) s'affiche, mais le sélecteur part d'aujourd'hui.
   const current = value && fromYmd(value) >= min ? fromYmd(value) : min;
@@ -41,13 +45,13 @@ export default function DeadlinePicker({ value, onChange, label = 'Échéance' }
     <View>
       <Text style={styles.label}>{label}</Text>
       <View style={styles.row}>
-        <TouchableOpacity style={styles.value} onPress={() => setOpen(o => !o)} accessibilityLabel={`${label} : ${value ? formatDeadline(value) : 'aucune'}. Choisir une date`}>
-          <Text style={[styles.valueText, !value && styles.placeholder]}>{value ? formatDeadline(value) : "Pas d'échéance"}</Text>
+        <TouchableOpacity style={styles.value} onPress={() => setOpen(o => !o)} accessibilityLabel={t('deadline.a11y', { label, value: value ? formatDeadline(value) : t('deadline.a11yNone') })}>
+          <Text style={[styles.valueText, !value && styles.placeholder]}>{value ? formatDeadline(value) : t('deadline.none')}</Text>
           <Text style={styles.chevron}>📅</Text>
         </TouchableOpacity>
         {value && (
           <TouchableOpacity onPress={() => { onChange(null); setOpen(false); }} hitSlop={8}>
-            <Text style={styles.clear}>Pas d'échéance</Text>
+            <Text style={styles.clear}>{t('deadline.none')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -59,7 +63,7 @@ export default function DeadlinePicker({ value, onChange, label = 'Échéance' }
             minimumDate={min}
             display={Platform.OS === 'ios' ? 'inline' : 'default'}
             onChange={handle}
-            locale="fr-CA"
+            locale={locale()}
             themeVariant="dark"
           />
           {Platform.OS === 'ios' && (

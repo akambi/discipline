@@ -7,7 +7,13 @@ import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 
 export const SPEECH_LANG = 'fr-CA';
 
-let androidOnDevice: boolean | null = null;
+/** Langue de dictée selon la langue de l'app (1.6.0) : fr-CA ou en-US. */
+export function speechLang(appLanguage: 'fr' | 'en'): string {
+  return appLanguage === 'en' ? 'en-US' : SPEECH_LANG;
+}
+
+// Résultat par langue de dictée (la langue de l'app peut changer en cours de route).
+const androidOnDevice = new Map<string, boolean>();
 
 const norm = (l: string) => l.replace('_', '-').toLowerCase();
 
@@ -23,21 +29,22 @@ export async function canTranscribeOnDevice(lang = SPEECH_LANG): Promise<boolean
     try { return ExpoSpeechRecognitionModule.supportsOnDeviceRecognition(); } catch { return false; }
   }
   if (Platform.OS !== 'android') return false;
-  if (androidOnDevice !== null) return androidOnDevice;
+  const cached = androidOnDevice.get(lang);
+  if (cached !== undefined) return cached;
+  let ok = false;
   try {
-    if (!ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
-      androidOnDevice = false;
-    } else {
+    if (ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
       const { installedLocales } = await ExpoSpeechRecognitionModule.getSupportedLocales({});
-      androidOnDevice = installedLocales.some(l => norm(l) === norm(lang));
+      ok = installedLocales.some(l => norm(l) === norm(lang));
     }
   } catch {
-    androidOnDevice = false;
+    ok = false;
   }
-  return androidOnDevice;
+  androidOnDevice.set(lang, ok);
+  return ok;
 }
 
-/** Le moteur local a échoué : on n'y revient pas pendant ce lancement. */
-export function markOnDeviceUnavailable() {
-  if (Platform.OS === 'android') androidOnDevice = false;
+/** Le moteur local a échoué : on n'y revient pas pendant ce lancement (pour cette langue). */
+export function markOnDeviceUnavailable(lang = SPEECH_LANG) {
+  if (Platform.OS === 'android') androidOnDevice.set(lang, false);
 }

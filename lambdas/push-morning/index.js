@@ -9,6 +9,7 @@
 
 const { DynamoDBClient }                                             = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand, GetCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
+const { t, userLanguage } = require('./i18n');
 const { sendExpoPush }                                               = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
 const { messagesFor, handleTickets, hasPushToken } = require('./push-tokens');
@@ -157,7 +158,7 @@ exports.handler = async () => {
     if (signaux.length === 0) continue;
 
     messages.push(...messagesFor(user, {
-      title: 'Tes 3 priorités du jour',
+      title: t(userLanguage(user), 'push.morning.title'),
       body:  formatSignauxSummary(signaux),
       data:  { screen: 'priorities' },
     }));

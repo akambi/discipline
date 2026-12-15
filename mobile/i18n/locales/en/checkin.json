@@ -1,0 +1,12 @@
+{
+  "markFailed": "Couldn't mark the task as done",
+  "wellDone": "Nice work, keep going!",
+  "noted": "Got it, see you tomorrow!",
+  "delayingPrefix": "You're putting off ",
+  "mainGoal": "your main goal",
+  "notYet": "Not yet",
+  "confirmTitle": "Did you get your top 3 done?",
+  "allDone": "Nice work, see you tomorrow!",
+  "someDone": "Good progress, see you tomorrow!",
+  "validate": "Confirm"
+}

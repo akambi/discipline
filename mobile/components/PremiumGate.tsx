@@ -2,23 +2,13 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePremium } from '../lib/premium';
+import { useTranslation } from 'react-i18next';
 
+// Textes : premium.gate.<feature> (i18n).
 const FEATURES = {
-  capture: {
-    icon: '🎙️',
-    title: 'La capture est réservée à Premium',
-    text: 'Dicte ou écris tes tâches : RedSignal les classe et les relie à tes réalisations.',
-  },
-  priorities: {
-    icon: '🔥',
-    title: 'Tes priorités du jour sont réservées à Premium',
-    text: 'Chaque soir, RedSignal choisit les 3 tâches qui font vraiment avancer tes réalisations.',
-  },
-  rituel: {
-    icon: '🌙',
-    title: 'Le rituel de fin de journée est réservé à Premium',
-    text: 'Deux minutes chaque soir : bilan de ta journée, tout ce que tu as en tête, et tes 3 priorités de demain.',
-  },
+  capture:    { icon: '🎙️' },
+  priorities: { icon: '🔥' },
+  rituel:     { icon: '🌙' },
 } as const;
 
 /**
@@ -33,6 +23,7 @@ export default function PremiumGate({ feature, children, onClose }: {
   onClose?: () => void;
 }) {
   const { isPremium, ready, openPaywall } = usePremium();
+  const { t } = useTranslation();
 
   if (isPremium) return <>{children}</>;
 
@@ -49,17 +40,17 @@ export default function PremiumGate({ feature, children, onClose }: {
     <SafeAreaView style={styles.container}>
       <View style={styles.box}>
         <Text style={styles.icon}>{f.icon}</Text>
-        <Text style={styles.title}>{f.title}</Text>
-        <Text style={styles.text}>{f.text}</Text>
+        <Text style={styles.title}>{t(`premium.gate.${feature}.title`)}</Text>
+        <Text style={styles.text}>{t(`premium.gate.${feature}.text`)}</Text>
         <TouchableOpacity style={styles.btn} onPress={() => openPaywall('locked_feature')}>
-          <Text style={styles.btnText}>Découvrir Premium</Text>
+          <Text style={styles.btnText}>{t('premium.gate.discover')}</Text>
         </TouchableOpacity>
         {onClose ? (
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Text style={styles.closeText}>Plus tard</Text>
+            <Text style={styles.closeText}>{t('common.later')}</Text>
           </TouchableOpacity>
         ) : (
-          <Text style={styles.hint}>Tes tâches et tes réglages restent accessibles dans les autres onglets.</Text>
+          <Text style={styles.hint}>{t('premium.gate.hint')}</Text>
         )}
       </View>
     </SafeAreaView>

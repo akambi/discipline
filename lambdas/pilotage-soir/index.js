@@ -7,6 +7,7 @@ const { computeSignaux }                                                      = 
 // same pattern between push-morning/push-evening).
 const { generateSuggestions }                                                = require('./generateSuggestions');
 const { isPremium, logSkipNonPremium }                                       = require('./premium');
+const { userLanguage }                                                      = require('./i18n');
 const { contexteLocal }                                                       = require('./goalContext');
 
 const REGION            = process.env.DYNAMODB_REGION || 'us-east-1';
@@ -180,13 +181,13 @@ async function ensureSuggestionsForEmptyProfils(userId, profils, tasks, contexte
 
 const SOURCES = new Set(['soir', 'rituel', 'manuel']);
 
-async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1, source = 'soir') {
+async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1, source = 'soir', language = 'fr') {
   const [allTasks, { actifs: profils, inactifs }] = await Promise.all([
     getActiveTasks(userId),
     getProfils(userId),
   ]);
   const tasks = allTasks.filter(t => !(t.profilLie && inactifs.has(t.profilLie)));
-  const contexte = contexteLocal(timezone);
+  const contexte = contexteLocal(timezone, new Date(), language);
 
   await ensureSuggestionsForEmptyProfils(userId, profils, tasks, contexte);
 
@@ -211,6 +212,8 @@ async function processUser(userId, timezone = DEFAULT_TIMEZONE, dayOffset = 1, s
       userId, date, signaux,
       signauxInitiaux: signaux,
       source: SOURCES.has(source) ? source : 'soir',
+      // 1.6.0 : langue des textes générés (raison, question).
+      langue: language,
       createdAt: new Date().toISOString(),
     },
   }));
@@ -238,7 +241,7 @@ exports.handler = async (event = {}) => {
       return { userId: event.userId, signaux: [], skipped: 'non_premium' };
     }
     const timezone = user?.timezone ?? DEFAULT_TIMEZONE;
-    return processUser(event.userId, timezone, dayOffset, event.source);
+    return processUser(event.userId, timezone, dayOffset, event.source, userLanguage(user));
   }
 
   // EventBridge cron — process all active users
@@ -256,7 +259,7 @@ exports.handler = async (event = {}) => {
   for (const user of users) {
     try {
       const timezone = user.timezone ?? DEFAULT_TIMEZONE;
-      const result   = await processUser(user.userId, timezone, dayOffset);
+      const result   = await processUser(user.userId, timezone, dayOffset, 'soir', userLanguage(user));
       if (!result.empty) results.push(result);
     } catch (e) {
       console.error(`Erreur pour ${user.userId}:`, e);

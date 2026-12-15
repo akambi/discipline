@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDeviceTimezone, type TimezoneSource } from './timezone';
+import i18n, { currentLanguage, type Language } from '../i18n';
 
 const AUTH_BASE    = process.env.EXPO_PUBLIC_AUTH_BASE    ?? 'https://vnptgcemoafkflkdu67gtgoysu0paomv.lambda-url.us-east-1.on.aws';
 const API_BASE      = process.env.EXPO_PUBLIC_API_BASE     ?? 'https://kvs6tyi2seg7jefoi6rss62ju40wxygk.lambda-url.us-east-1.on.aws';
@@ -12,7 +13,7 @@ async function getToken(): Promise<string | null> {
 // 402 premium_required : le serveur refuse une fonction réservée à Premium.
 // PremiumProvider s'abonne ici pour ouvrir le paywall, quel que soit l'écran.
 export class PremiumRequiredError extends Error {
-  constructor() { super('Fonction réservée à Premium'); this.name = 'PremiumRequiredError'; }
+  constructor() { super(i18n.t('apiErrors.premiumOnly')); this.name = 'PremiumRequiredError'; }
 }
 
 let premiumRequiredHandler: (() => void) | null = null;
@@ -24,6 +25,8 @@ async function apiFetch(path: string, options: RequestInit = {}, base: string = 
   const token = await getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    // 1.6.0 : messages d'erreur du serveur dans la langue de l'app.
+    'Accept-Language': currentLanguage(),
     ...(options.headers as Record<string, string> ?? {}),
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -40,42 +43,49 @@ async function apiFetch(path: string, options: RequestInit = {}, base: string = 
 
 export type MagicLinkMode = 'link' | 'code';
 
+function authHeaders(): Record<string, string> {
+  return { 'Content-Type': 'application/json', 'Accept-Language': currentLanguage() };
+}
+
 export async function requestMagicLink(email: string): Promise<{ success: boolean; mode: MagicLinkMode }> {
   const res = await fetch(`${AUTH_BASE}/auth/magic-link`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
+    headers: authHeaders(),
+    // 1.6.0 : langue de l'email de connexion et du compte créé.
+    body: JSON.stringify({ email, language: currentLanguage() }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur réseau');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.network'));
   return { success: !!data.success, mode: data.mode === 'code' ? 'code' : 'link' };
 }
 
 export interface SessionResponse {
   token: string; userId: string; email: string; prenom: string; timezone: string; isNew: boolean;
+  /** 1.6.0 : null pour un compte antérieur sans langue enregistrée. */
+  language?: Language | null;
 }
 
 // Compte de démo (review Apple) : connexion par code, sans email.
 export async function loginWithCode(email: string, code: string) {
   const res = await fetch(`${AUTH_BASE}/auth/code`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, code, timezone: getDeviceTimezone() }),
+    headers: authHeaders(),
+    body: JSON.stringify({ email, code, timezone: getDeviceTimezone(), language: currentLanguage() }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Code invalide');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.invalidCode'));
   return data as SessionResponse;
 }
 
 export async function verifyMagicLink(token: string) {
   const res = await fetch(`${AUTH_BASE}/auth/verify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     // 1.5.1 : fuseau de l'appareil, utilisé à la création du compte.
-    body: JSON.stringify({ token, timezone: getDeviceTimezone() }),
+    body: JSON.stringify({ token, timezone: getDeviceTimezone(), language: currentLanguage() }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Lien invalide');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.invalidLink'));
   return data as SessionResponse;
 }
 
@@ -100,14 +110,14 @@ export async function captureTask(content: string, opts: { clientTaskId?: string
     body: JSON.stringify({ content, ...opts }),
   }, CAPTURE_BASE);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? 'Erreur capture', res.status);
+  if (!res.ok) throw new ApiError(data.error ?? i18n.t('apiErrors.capture'), res.status);
   return data as CaptureResult;
 }
 
 export async function deleteTask(taskId: string) {
   const res  = await apiFetch(`/tasks/${taskId}`, { method: 'DELETE' });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok && res.status !== 404) throw new ApiError(data.error ?? 'Erreur suppression', res.status);
+  if (!res.ok && res.status !== 404) throw new ApiError(data.error ?? i18n.t('apiErrors.delete'), res.status);
   return { success: true };
 }
 
@@ -140,7 +150,7 @@ export async function fetchTasks(params: {
 
   const res  = await apiFetch(`/tasks?${qs}`);
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement tâches');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.loadTasks'));
   return data as { tasks: Task[]; cursor: string | null };
 }
 
@@ -148,7 +158,7 @@ export async function fetchTasks(params: {
 export async function updateTask(taskId: string, patch: { content?: string; deadline?: string | null; profilLie?: string | null }) {
   const res  = await apiFetch(`/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(patch) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? 'Erreur mise à jour', res.status);
+  if (!res.ok) throw new ApiError(data.error ?? i18n.t('apiErrors.update'), res.status);
   return data as { success: boolean; taskId: string };
 }
 
@@ -158,7 +168,7 @@ export async function markTaskComplete(taskId: string, statut: 'en_cours' | 'com
     body:   JSON.stringify({ statut }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.update'));
   return data;
 }
 
@@ -177,14 +187,14 @@ export interface Signal {
 export async function fetchPrioritiesToday() {
   const res  = await apiFetch('/priorities/today');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur priorités');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.priorities'));
   return data as { date: string; signaux: Signal[]; empty?: boolean; recalculeManuel?: boolean };
 }
 
 export async function fetchPrioritiesTomorrow() {
   const res  = await apiFetch('/priorities/tomorrow');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur priorités');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.priorities'));
   return data as { date: string; signaux: Signal[]; empty?: boolean };
 }
 
@@ -202,7 +212,7 @@ export interface BilanTask {
 export async function fetchRituelBilan() {
   const res  = await apiFetch('/rituel/bilan');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement du bilan');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.loadBilan'));
   return data as { date: string; hasSignaux: boolean; priorites: BilanTask[]; autres: BilanTask[]; revue?: Revue | null };
 }
 
@@ -223,7 +233,7 @@ export interface RevueAnswer {
 export async function postRevue(realisations: RevueAnswer[]) {
   const res  = await apiFetch('/rituel/revue', { method: 'POST', body: JSON.stringify({ realisations }) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? 'Erreur enregistrement de la revue', res.status);
+  if (!res.ok) throw new ApiError(data.error ?? i18n.t('apiErrors.saveReview'), res.status);
   return data as { success: boolean; count: number };
 }
 
@@ -231,14 +241,14 @@ export async function postRevue(realisations: RevueAnswer[]) {
 export async function computeRituelDemain(signal?: AbortSignal) {
   const res  = await apiFetch('/rituel/demain', { method: 'POST', signal });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur recalcul');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.recalc'));
   return data as { date: string; signaux: Signal[] };
 }
 
 export async function recalculatePriorities() {
   const res  = await apiFetch('/priorities/recalculate', { method: 'POST' });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur recalcul');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.recalc'));
   return data as { success: boolean; signaux: Signal[] };
 }
 
@@ -250,7 +260,7 @@ export async function registerPushToken(expoPushToken: string, timezone: string,
     body:   JSON.stringify({ expoPushToken, timezone, platform }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur enregistrement push');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.pushRegister'));
   return data;
 }
 
@@ -260,7 +270,7 @@ export async function unregisterPushToken(expoPushToken?: string | null) {
     method: 'POST',
     body:   JSON.stringify(expoPushToken ? { expoPushToken } : {}),
   });
-  if (!res.ok) throw new Error('Erreur désinscription push');
+  if (!res.ok) throw new Error(i18n.t('apiErrors.pushUnregister'));
 }
 
 // ─── Compte ───────────────────────────────────────────────────────────────────
@@ -268,7 +278,7 @@ export async function unregisterPushToken(expoPushToken?: string | null) {
 export async function deleteAccount() {
   const res  = await apiFetch('/users/me', { method: 'DELETE' });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? 'Erreur lors de la suppression du compte');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.deleteAccount'));
   return data as { success: boolean };
 }
 
@@ -278,7 +288,7 @@ export async function deleteAccount() {
 export async function syncSubscription() {
   const res  = await apiFetch('/subscription/sync', { method: 'POST' });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? 'Erreur synchronisation abonnement');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.syncSub'));
   return data as { premium: ServerPremium };
 }
 
@@ -343,7 +353,7 @@ export function profilStatus(p: Profil): ProfilStatus {
 export async function fetchProfils() {
   const res  = await apiFetch('/profils');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement des réalisations');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.loadGoals'));
   return data as { profils: Profil[] };
 }
 
@@ -354,14 +364,14 @@ export async function createProfils(profils: { title: string; why?: string; main
     body:   JSON.stringify({ profils }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur création des réalisations');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.createGoals'));
   return data as { success: boolean; profils: Profil[] };
 }
 
 export async function setProfilStatus(profilId: string, status: ProfilStatus) {
   const res  = await apiFetch(`/profils/${profilId}`, { method: 'PATCH', body: JSON.stringify({ status }) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? 'Erreur mise à jour de la réalisation', res.status);
+  if (!res.ok) throw new ApiError(data.error ?? i18n.t('apiErrors.updateGoal'), res.status);
   return data as { success: boolean; profilId: string; status: ProfilStatus };
 }
 
@@ -371,13 +381,13 @@ export interface ProfilFields { title?: string; why?: string; deadline?: string 
 export async function updateProfil(profilId: string, fields: ProfilFields) {
   const res  = await apiFetch(`/profils/${profilId}`, { method: 'PATCH', body: JSON.stringify(fields) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error ?? 'Erreur mise à jour de la réalisation', res.status);
+  if (!res.ok) throw new ApiError(data.error ?? i18n.t('apiErrors.updateGoal'), res.status);
   return data as { success: boolean; profil: Profil; clarity: Clarity | null };
 }
 
 export async function driftAction(profilId: string, action: 'continue' | 'modify' | 'pause') {
   const res = await apiFetch(`/profils/${profilId}/drift`, { method: 'POST', body: JSON.stringify({ action }) });
-  if (!res.ok) throw new ApiError('Erreur', res.status);
+  if (!res.ok) throw new ApiError(i18n.t('common.error'), res.status);
 }
 
 export function markInvitationVue(profilId: string) {
@@ -387,7 +397,7 @@ export function markInvitationVue(profilId: string) {
 export async function deleteProfil(profilId: string) {
   const res  = await apiFetch(`/profils/${profilId}`, { method: 'DELETE' });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur suppression de la réalisation');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.deleteGoal'));
   return data as { success: boolean; profilId: string };
 }
 
@@ -397,7 +407,7 @@ export async function updateContrainte(profilId: string, contrainte: string) {
     body:   JSON.stringify({ contrainte }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour de la contrainte');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.updateConstraint'));
   return data as { success: boolean; profilId: string; contrainte: string; contrainteDate: string; clarity?: Clarity | null };
 }
 
@@ -431,7 +441,7 @@ async function clarificationCall(path: string, body?: unknown, method = 'POST') 
   const res  = await apiFetch(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new ApiError(data.error ?? 'Erreur', res.status) as ApiError & { code?: string };
+    const err = new ApiError(data.error ?? i18n.t('common.error'), res.status) as ApiError & { code?: string };
     err.code = data.code;
     throw err;
   }
@@ -481,6 +491,8 @@ export interface UserProfile {
   // 1.5.0
   onboardingStep?: OnboardingStep;
   jourRevue?: number;
+  /** 1.6.0 — absent d'un serveur antérieur (= fr). */
+  language?: Language;
 }
 
 export type OnboardingStep = 'promesse' | 'entretien' | 'priorites' | 'capture' | 'termine';
@@ -504,7 +516,7 @@ export interface ServerPremium {
 export async function fetchMe() {
   const res  = await apiFetch('/users/me');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement profil');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.loadProfile'));
   return data as UserProfile;
 }
 
@@ -520,13 +532,14 @@ export async function updateMe(patch: {
   notifConfirmationActive?: boolean;
   onboardingStep?: OnboardingStep;
   jourRevue?: number;
+  language?: Language;
 }) {
   const res  = await apiFetch('/users/me', {
     method: 'PATCH',
     body:   JSON.stringify(patch),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour profil');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.updateProfile'));
   return data as UserProfile;
 }
 
@@ -541,7 +554,7 @@ export async function updateTimezone(timezone: string, source: TimezoneSource, r
     body:   JSON.stringify({ timezone, source, ...(reset ? { reset: true } : {}) }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour du fuseau');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.updateTz'));
   return data as { timezone: string; timezoneSource: TimezoneSource; changed: boolean };
 }
 
@@ -560,14 +573,14 @@ export interface Suggestion {
 export async function generateSuggestionsForProfil(profilId: string) {
   const res  = await apiFetch(`/profils/${profilId}/suggestions`, { method: 'POST' });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur génération des suggestions');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.genSuggestions'));
   return data as { success: boolean; suggestions: Suggestion[] };
 }
 
 export async function fetchSuggestions() {
   const res  = await apiFetch('/suggestions');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement des suggestions');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.loadSuggestions'));
   return data as { suggestions: Suggestion[] };
 }
 
@@ -577,7 +590,7 @@ export async function respondToSuggestion(suggestionId: string, accepted: boolea
     body:   JSON.stringify({ accepted }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur réponse à la suggestion');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.answerSuggestion'));
   return data as { success: boolean; suggestionId: string; statut: string; taskId: string | null };
 }
 
@@ -589,7 +602,7 @@ export async function confirmPriorities(totalSignaux: number, completes: number)
     body:   JSON.stringify({ totalSignaux, completes }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur confirmation');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.confirm'));
   return data as { success: boolean; date: string; totalSignaux: number; completes: number };
 }
 
@@ -612,14 +625,14 @@ export interface CercleEvent {
 export async function fetchCercleEvents() {
   const res  = await apiFetch('/cercle/events');
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur chargement du cercle');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.loadCircle'));
   return data as { events: CercleEvent[]; hasUnseen: boolean };
 }
 
 export async function markCercleVu() {
   const res  = await apiFetch('/cercle/vu', { method: 'PATCH' });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? 'Erreur mise à jour du cercle');
+  if (!res.ok) throw new Error(data.error ?? i18n.t('apiErrors.updateCircle'));
   return data as { success: boolean };
 }
 

@@ -1,0 +1,25 @@
+{
+  "benefits": {
+    "0": "🎙️  Capture vocale illimitée de tes tâches",
+    "1": "🔥  Tes 3 priorités du jour, calculées chaque soir",
+    "2": "⏰  Rappels matin, midi, soir (push ou SMS)",
+    "3": "💡  Suggestions de tâches pour chaque réalisation"
+  },
+  "pendingTitle": "Achat en attente",
+  "pendingBody": "Ton achat est en cours de validation par le store. Ton accès sera activé dès sa confirmation.",
+  "buyFailed": "Achat impossible",
+  "annual": "Annuel",
+  "monthly": "Mensuel",
+  "recommended": "Recommandé",
+  "save": "Économise {{percent}} %",
+  "perYear": "an",
+  "perMonth": "mois",
+  "perMonthEquiv": "soit {{price}} par mois",
+  "subtitle": "Reste concentré sur ce qui compte vraiment.",
+  "unavailable": "Offres indisponibles pour le moment. Vérifie ta connexion et réessaie.",
+  "chargedAfterTrial": "Le paiement est débité sur ton compte {{store}} à la fin de l'essai.",
+  "chargedNow": "Le paiement est débité sur ton compte {{store}} à la confirmation de l'achat.",
+  "renewal": "L'abonnement se renouvelle automatiquement sauf annulation au moins 24 h avant la fin de la période en cours. Tu peux le gérer ou l'annuler dans les réglages de ton compte {{store}}.",
+  "terms": "Conditions d'utilisation",
+  "privacy": "Politique de confidentialité"
+}

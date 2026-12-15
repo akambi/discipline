@@ -1,31 +1,21 @@
-// Libellés affichés pour les catégories de tâches (valeurs techniques renvoyées par la capture).
-export const CATEGORY_LABELS: Record<string, string> = {
-  admin:     '📋 Admin',
-  revenu:    '💰 Revenu',
-  projet:    '🚀 Projet',
-  personnel: '👤 Personnel',
-};
+// Libellés et dates affichés, dans la langue de l'app (1.6.0 : i18n).
+import i18n from '../i18n';
+import { formatLocalDate, formatDeadline, weekdayName } from '../i18n/format';
 
+export { formatLocalDate, formatDeadline };
+
+const CATEGORIES = ['admin', 'revenu', 'projet', 'personnel'] as const;
+type Category = typeof CATEGORIES[number];
+
+/** Catégorie de tâche (valeur technique renvoyée par la capture) : « 💰 Revenu » / « 💰 Income ». */
 export function categoryLabel(category: string | null | undefined): string {
   if (!category) return '';
-  return CATEGORY_LABELS[category] ?? category;
+  return (CATEGORIES as readonly string[]).includes(category)
+    ? i18n.t(`categories.${category as Category}`)
+    : category;
 }
 
-// `date` is a "YYYY-MM-DD" string with no time component. Parsing it with
-// `new Date(date)` treats it as UTC midnight, which JS then renders in the
-// device's local timezone — a day early in any negative-offset timezone
-// (e.g. Montreal). Building the Date from its parts uses the local
-// constructor instead, so the calendar day never shifts.
-export function formatLocalDate(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString('fr-CA', { weekday: 'long', month: 'long', day: 'numeric' });
+/** Jours de la semaine, dimanche en premier (jour de revue). */
+export function jours(): string[] {
+  return [0, 1, 2, 3, 4, 5, 6].map(weekdayName);
 }
-
-/** Échéance d'une réalisation (« 30 juin 2028 »), même règle de fuseau que formatLocalDate. */
-export function formatDeadline(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  if (!year || !month || !day) return date;
-  return new Date(year, month - 1, day).toLocaleDateString('fr-CA', { year: 'numeric', month: 'long', day: 'numeric' });
-}
-
-export const JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];

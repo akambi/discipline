@@ -2,6 +2,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import SignalCheckIn from '../components/SignalCheckIn';
+import { useTranslation } from 'react-i18next';
 
 export default function SignalCheckInScreen() {
   const params = useLocalSearchParams<{
@@ -11,13 +12,14 @@ export default function SignalCheckInScreen() {
     profilLie?: string;
     nonNegociableLie?: string;
   }>();
+  const { t } = useTranslation();
 
-  const question = params.question || params.content || 'As-tu fait ton signal critique du jour ?';
+  const question = params.question || params.content || t('signal.defaultQuestion');
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.header}>Rappel de midi</Text>
+        <Text style={styles.header}>{t('signal.middayTitle')}</Text>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>

@@ -1,0 +1,11 @@
+{
+  "vagueTitle": "Let's sharpen this",
+  "vagueBody": "A bit more detail will make your priorities more useful. 1 or 2 questions?",
+  "clarify": "Sharpen it",
+  "title": "Has your situation changed?",
+  "notFound": "Goal not found.",
+  "intro": "Over 30 days ago, you told us this was holding you back on “{{goal}}”:",
+  "stillValid": "Still true",
+  "newOne": "Describe a new blocker",
+  "placeholder": "Describe what's holding you back now…"
+}

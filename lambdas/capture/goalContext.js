@@ -8,6 +8,8 @@
 // Seuls les champs utiles au raisonnement partent dans les prompts : jamais
 // rawInput, l'historique des versions ni les champs techniques.
 
+const { promptLanguageBlock, normalizeLanguage } = require('./i18n');
+
 const CONTRAINTE_FRESHNESS_MS = 30 * 24 * 60 * 60 * 1000;
 
 function fresh(iso, now) {
@@ -58,17 +60,22 @@ function localDate(timezone, now = new Date()) {
   }
 }
 
-/** Date du jour et pays de l'utilisateur, pour les échéances relatives et les références locales. */
-function contexteLocal(timezone, now = new Date()) {
+/**
+ * Date du jour et pays de l'utilisateur, pour les échéances relatives et les
+ * références locales. 1.6.0 : langue de l'utilisateur ('fr' par défaut).
+ */
+function contexteLocal(timezone, now = new Date(), langue = null) {
   const tz = timezone || 'America/Montreal';
   const ctx = { date_du_jour: localDate(tz, now), fuseau: tz };
   if (PAYS[tz]) ctx.pays = PAYS[tz];
+  const l = normalizeLanguage(langue);
+  if (l && l !== 'fr') ctx.langue = l;
   return ctx;
 }
 
 function contexteBlock(ctx) {
   if (!ctx) return '';
-  return `\n\nContexte : nous sommes le ${ctx.date_du_jour} (fuseau ${ctx.fuseau}).${ctx.pays ? ` Pays de l'utilisateur : ${ctx.pays}. Cite uniquement des organismes, programmes et usages de ce pays, jamais ceux d'un autre.` : ''} Calcule toute échéance relative (« demain », « vendredi », « dans 2 semaines ») à partir de cette date.`;
+  return `\n\nContexte : nous sommes le ${ctx.date_du_jour} (fuseau ${ctx.fuseau}).${ctx.pays ? ` Pays de l'utilisateur : ${ctx.pays}. Cite uniquement des organismes, programmes et usages de ce pays, jamais ceux d'un autre.` : ''} Calcule toute échéance relative (« demain », « vendredi », « dans 2 semaines ») à partir de cette date.${promptLanguageBlock(ctx.langue)}`;
 }
 
 module.exports = { goalForPrompt, contexteLocal, contexteBlock };

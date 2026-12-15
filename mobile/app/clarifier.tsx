@@ -16,6 +16,8 @@ import { useSpeechInput } from '../lib/useSpeechInput';
 import { useAuth } from '../lib/auth';
 import { displayNameOf, useProfilNames } from '../lib/profils';
 import { formatDeadline } from '../lib/labels';
+import i18n from '../i18n';
+import { useTranslation } from 'react-i18next';
 import DeadlinePicker from '../components/DeadlinePicker';
 
 // Entretien de clarification d'une réalisation (1.5.0, spec §2). Une question
@@ -30,9 +32,6 @@ const MODES: ClarificationMode[] = ['onboarding', 'nouvelle', 'preciser', 'verif
 const SLOW_MS = 15_000;
 const EMPTY: Synthese = { title: '', why: '', mainObstacle: '', lever: '', deadline: null };
 
-const LABELS: Record<Field, string> = {
-  title: 'Réalisation', why: 'Pourquoi', mainObstacle: 'Obstacle principal', lever: 'Levier',
-};
 
 interface Draft {
   clarificationId?: string;
@@ -43,9 +42,9 @@ interface Draft {
 const draftKey = (mode: string, profilId?: string) => `clarification_draft:${mode}:${profilId || 'new'}`;
 
 function openQuestion(mode: ClarificationMode, title?: string) {
-  if (mode === 'obstacle') return `Qu'est-ce qui te bloque le plus aujourd'hui pour « ${title} » ?`;
-  if (mode === 'verification' || mode === 'preciser') return 'Dis-moi en quelques mots ce que tu veux accomplir et ce qui te freine.';
-  return "Qu'est-ce que tu veux accomplir dans les 12 prochains mois, et pourquoi c'est important pour toi ?";
+  if (mode === 'obstacle') return i18n.t('clarify.openObstacle', { goal: title });
+  if (mode === 'verification' || mode === 'preciser') return i18n.t('clarify.openVerify');
+  return i18n.t('clarify.openNew');
 }
 
 export default function ClarifierScreen() {
@@ -54,6 +53,11 @@ export default function ClarifierScreen() {
   const profilId = params.profilId || undefined;
   const { user } = useAuth();
   const { refreshProfilNames } = useProfilNames();
+  const { t } = useTranslation();
+  const LABELS: Record<Field, string> = {
+    title: t('goals.fields.title'), why: t('goals.fields.why'),
+    mainObstacle: t('goals.fields.mainObstacle'), lever: t('goals.fields.lever'),
+  };
 
   const [phase,     setPhase]     = useState<Phase>('ouverte');
   const [text,      setText]      = useState('');
@@ -86,14 +90,14 @@ export default function ClarifierScreen() {
 
   function show(s: ClarificationSession) {
     setSession(s.clarificationId);
-    const t = s.tour;
-    setTour(t);
+    const next = s.tour;
+    setTour(next);
     setText('');
-    if (!t) return;
-    if (t.type === 'question') setPhase('question');
-    else if (t.type === 'synthese') { setSynthese(t.synthese); setProposed(t.synthese); setPhase('synthese'); }
-    else setPhase(t.type);
-    if (t.type === 'detresse' || t.type === 'hors_sujet') clearDraft();
+    if (!next) return;
+    if (next.type === 'question') setPhase('question');
+    else if (next.type === 'synthese') { setSynthese(next.synthese); setProposed(next.synthese); setPhase('synthese'); }
+    else setPhase(next.type);
+    if (next.type === 'detresse' || next.type === 'hors_sujet') clearDraft();
     else saveDraft({ clarificationId: s.clarificationId, text: '' });
   }
 
@@ -107,7 +111,7 @@ export default function ClarifierScreen() {
         if (p) {
           profilTitle = displayNameOf(p);
           const obstacle = p.mainObstacle || p.contrainte;
-          if (mode !== 'obstacle') prefill = `${profilTitle}${obstacle ? `. Ce qui me freine : ${obstacle}` : ''}`;
+          if (mode !== 'obstacle') prefill = obstacle ? t('clarify.prefillObstacle', { goal: profilTitle, obstacle }) : profilTitle;
         }
       }
       setGoalTitle(profilTitle);
@@ -138,15 +142,15 @@ export default function ClarifierScreen() {
     if (e instanceof ApiError) {
       const code = (e as ApiError & { code?: string }).code;
       if (e.status === 429 || code === 'max_actives') {
-        Alert.alert('Pas maintenant', e.message, [{ text: 'OK', onPress: () => router.back() }]);
+        Alert.alert(t('clarify.notNow'), e.message, [{ text: 'OK', onPress: () => router.back() }]);
         return;
       }
       if (e.status >= 500) {
         setIaErrors(n => n + 1);
-        Alert.alert('Oups', e.message || "Je n'ai pas pu analyser ta réponse. Réessaie dans un instant.");
+        Alert.alert(t('clarify.oops'), e.message || t('clarify.analyzeFailed'));
         return;
       }
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
       return;
     }
     // Échec réseau (TypeError) : la réponse est gardée, reprise possible.
@@ -182,7 +186,7 @@ export default function ClarifierScreen() {
   }
 
   async function finish(corrigee: boolean) {
-    if (!synthese.title.trim()) { Alert.alert('Il manque la réalisation', 'Écris en une phrase ce que tu veux accomplir.'); return; }
+    if (!synthese.title.trim()) { Alert.alert(t('clarify.missingGoal'), t('clarify.missingGoalBody')); return; }
     setLoading(true);
     try {
       let profil;
@@ -218,9 +222,9 @@ export default function ClarifierScreen() {
 
   function confirmClose() {
     if (phase === 'detresse' || phase === 'hors_sujet') { close(); return; }
-    Alert.alert('Quitter l\'entretien ?', 'Tes réponses sont gardées : tu pourras reprendre où tu en étais.', [
-      { text: 'Continuer', style: 'cancel' },
-      { text: 'Quitter', onPress: () => { saveDraft({ clarificationId: session ?? undefined, text, pending: pending.current }); close(); } },
+    Alert.alert(t('clarify.quitTitle'), t('clarify.quitBody'), [
+      { text: t('common.continue'), style: 'cancel' },
+      { text: t('clarify.quit'), onPress: () => { saveDraft({ clarificationId: session ?? undefined, text, pending: pending.current }); close(); } },
     ]);
   }
 
@@ -234,18 +238,18 @@ export default function ClarifierScreen() {
 
   const isFrance = (user?.timezone ?? '').startsWith('Europe/Paris');
 
-  function answerBox(placeholder: string, onSubmit: () => void, submitLabel = 'Envoyer') {
+  function answerBox(placeholder: string, onSubmit: () => void, submitLabel: string = t('capture.send')) {
     const value = listening && field === 'text' ? transcript : text;
     return (
       <>
         <TouchableOpacity
           style={[styles.micBig, listening && field === 'text' && styles.micOn]}
           onPress={() => mic('text')}
-          accessibilityLabel={listening ? 'Arrêter la dictée' : 'Répondre à voix haute'}
+          accessibilityLabel={listening ? t('clarify.stopDictation') : t('clarify.answerAloud')}
         >
           <Text style={styles.micBigIcon}>{listening && field === 'text' ? '⏹' : '🎙'}</Text>
         </TouchableOpacity>
-        <Text style={styles.micHint}>{listening ? 'Je t\'écoute…' : 'Appuie et parle, ou écris ci-dessous'}</Text>
+        <Text style={styles.micHint}>{listening ? t('clarify.listening') : t('clarify.micHint')}</Text>
         <TextInput
           ref={el => { inputRefs.current.text = el; }}
           style={styles.answer}
@@ -258,7 +262,7 @@ export default function ClarifierScreen() {
         />
         {offline && (
           <View style={styles.offline}>
-            <Text style={styles.offlineText}>Pas de connexion. Ta réponse est gardée, on reprend dès que tu es en ligne.</Text>
+            <Text style={styles.offlineText}>{t('clarify.offline')}</Text>
           </View>
         )}
         <TouchableOpacity
@@ -266,15 +270,15 @@ export default function ClarifierScreen() {
           onPress={onSubmit}
           disabled={text.trim().length < 3 || loading || listening}
         >
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{offline ? 'Réessayer' : submitLabel}</Text>}
+          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{offline ? t('common.retry') : submitLabel}</Text>}
         </TouchableOpacity>
-        {loading && <Text style={styles.thinking}>{slow ? 'C\'est plus long que prévu…' : 'Je réfléchis à ta réponse…'}</Text>}
+        {loading && <Text style={styles.thinking}>{slow ? t('clarify.slow') : t('clarify.thinking')}</Text>}
         {slow && (
-          <TouchableOpacity onPress={() => { setLoading(false); send(); }}><Text style={styles.link}>Réessayer</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => { setLoading(false); send(); }}><Text style={styles.link}>{t('common.retry')}</Text></TouchableOpacity>
         )}
         {iaErrors >= 2 && (
           <TouchableOpacity onPress={() => { setSynthese({ ...EMPTY, title: goalTitle }); setPhase('correction'); }}>
-            <Text style={styles.link}>Remplir moi-même</Text>
+            <Text style={styles.link}>{t('clarify.fillMyself')}</Text>
           </TouchableOpacity>
         )}
       </>
@@ -291,11 +295,11 @@ export default function ClarifierScreen() {
           value={value}
           onChangeText={v => setSynthese(s => ({ ...s, [f]: v }))}
           editable={!listening}
-          placeholder={f === 'why' ? 'Pourquoi c\'est important pour toi ?' : LABELS[f]}
+          placeholder={f === 'why' ? t('goals.whyPlaceholder') : LABELS[f]}
           placeholderTextColor="#777"
           multiline={multiline}
         />
-        <TouchableOpacity style={[styles.micSmall, listening && field === f && styles.micOn]} onPress={() => mic(f)} accessibilityLabel={`Dicter : ${LABELS[f]}`}>
+        <TouchableOpacity style={[styles.micSmall, listening && field === f && styles.micOn]} onPress={() => mic(f)} accessibilityLabel={t('goals.dictate', { field: LABELS[f] })}>
           <Text style={styles.micSmallIcon}>{listening && field === f ? '⏹' : '🎙'}</Text>
         </TouchableOpacity>
       </View>
@@ -306,15 +310,15 @@ export default function ClarifierScreen() {
   if (phase === 'ouverte') {
     content = (
       <>
-        {mode === 'onboarding' && <Text style={styles.kicker}>Ta première réalisation</Text>}
+        {mode === 'onboarding' && <Text style={styles.kicker}>{t('clarify.firstGoal')}</Text>}
         <Text style={styles.title}>{openQuestion(mode, goalTitle)}</Text>
-        {answerBox('Ex. Acheter une maison… parce que…', () => send({ texte: text.trim() }))}
+        {answerBox(t('clarify.openPlaceholder'), () => send({ texte: text.trim() }))}
       </>
     );
   } else if (phase === 'question' && tour?.type === 'question') {
     content = (
       <>
-        <Text style={styles.kicker}>Question {tour.numero} sur 3 au maximum</Text>
+        <Text style={styles.kicker}>{t('clarify.questionOf', { n: tour.numero })}</Text>
         <Text style={styles.title}>{tour.question}</Text>
         {tour.options.length > 0 && (
           <View style={styles.options}>
@@ -323,12 +327,12 @@ export default function ClarifierScreen() {
                 <Text style={styles.optionText}>{o}</Text>
               </TouchableOpacity>
             ))}
-            <Text style={styles.optionsHint}>Autre : réponds avec tes mots ci-dessous.</Text>
+            <Text style={styles.optionsHint}>{t('clarify.other')}</Text>
           </View>
         )}
-        {answerBox('Ta réponse…', () => send({ texte: text.trim() }))}
+        {answerBox(t('clarify.answerPlaceholder'), () => send({ texte: text.trim() }))}
         <TouchableOpacity onPress={() => send({ passer: true })} disabled={loading}>
-          <Text style={styles.skip}>Passer cette question</Text>
+          <Text style={styles.skip}>{t('clarify.skipQuestion')}</Text>
         </TouchableOpacity>
       </>
     );
@@ -336,11 +340,11 @@ export default function ClarifierScreen() {
     const whyEmpty = !synthese.why.trim();
     content = (
       <>
-        <Text style={styles.kicker}>Voici ce que j'ai compris</Text>
+        <Text style={styles.kicker}>{t('clarify.understood')}</Text>
         <View style={styles.block}>
           <Text style={styles.blockLabel}>{LABELS.title}</Text>
           <Text style={styles.blockValue}>{synthese.title}</Text>
-          {synthese.deadline && <Text style={styles.deadline}>Échéance : {formatDeadline(synthese.deadline)}</Text>}
+          {synthese.deadline && <Text style={styles.deadline}>{t('goals.deadline', { date: formatDeadline(synthese.deadline) })}</Text>}
         </View>
         {/* « Pourquoi » vide : affiché vide et mis en évidence, rempli ici sans relance de l'IA. */}
         <View style={[styles.block, whyEmpty && styles.blockHighlight]}>
@@ -356,17 +360,17 @@ export default function ClarifierScreen() {
           <Text style={styles.blockValue}>{synthese.lever || '—'}</Text>
         </View>
         <TouchableOpacity style={styles.btn} onPress={() => finish(false)} disabled={loading}>
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>C'est ça</Text>}
+          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{t('clarify.thatsIt')}</Text>}
         </TouchableOpacity>
         <TouchableOpacity style={styles.btnSecondary} onPress={() => setPhase('correction')} disabled={loading}>
-          <Text style={styles.btnSecondaryText}>Corriger</Text>
+          <Text style={styles.btnSecondaryText}>{t('clarify.correct')}</Text>
         </TouchableOpacity>
       </>
     );
   } else if (phase === 'correction') {
     content = (
       <>
-        <Text style={styles.kicker}>Corrige librement</Text>
+        <Text style={styles.kicker}>{t('clarify.correctFreely')}</Text>
         {(['title', 'why', 'mainObstacle', 'lever'] as Field[]).map(f => (
           <View key={f} style={styles.block}>
             <Text style={styles.blockLabel}>{LABELS[f]}</Text>
@@ -377,11 +381,11 @@ export default function ClarifierScreen() {
           <DeadlinePicker value={synthese.deadline} onChange={deadline => setSynthese(s => ({ ...s, deadline }))} />
         </View>
         <TouchableOpacity style={styles.btn} onPress={() => finish(true)} disabled={loading}>
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Enregistrer</Text>}
+          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{t('common.save')}</Text>}
         </TouchableOpacity>
         {proposed && (
           <TouchableOpacity onPress={() => { setSynthese(proposed); setPhase('synthese'); }}>
-            <Text style={styles.skip}>Annuler les corrections</Text>
+            <Text style={styles.skip}>{t('clarify.undoCorrections')}</Text>
           </TouchableOpacity>
         )}
       </>
@@ -389,23 +393,23 @@ export default function ClarifierScreen() {
   } else if (phase === 'detresse') {
     content = (
       <View style={styles.center}>
-        <Text style={styles.title}>Ce que tu vis a l'air lourd.</Text>
+        <Text style={styles.title}>{t('clarify.distressTitle')}</Text>
         <Text style={styles.body}>
-          Tu n'as pas à le porter seul·e. Parle à quelqu'un dès maintenant, gratuitement, 24 h sur 24 :
-          {isFrance ? ' le 3114 (numéro national de prévention du suicide).' : ' le 988, par appel ou par texto.'}
+          {t('clarify.distressBody')}
+          {isFrance ? t('clarify.distress3114') : t('clarify.distress988')}
         </Text>
         <TouchableOpacity style={styles.btn} onPress={() => Linking.openURL(isFrance ? 'tel:3114' : 'tel:988')}>
-          <Text style={styles.btnText}>Appeler le {isFrance ? '3114' : '988'}</Text>
+          <Text style={styles.btnText}>{t('clarify.call', { number: isFrance ? '3114' : '988' })}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={close}><Text style={styles.skip}>Fermer</Text></TouchableOpacity>
+        <TouchableOpacity onPress={close}><Text style={styles.skip}>{t('common.close')}</Text></TouchableOpacity>
       </View>
     );
   } else {
     content = (
       <View style={styles.center}>
-        <Text style={styles.title}>On reprendra plus tard</Text>
-        <Text style={styles.body}>Je suis là pour t'aider à préciser un objectif personnel. Reviens quand tu veux.</Text>
-        <TouchableOpacity style={styles.btn} onPress={close}><Text style={styles.btnText}>Fermer</Text></TouchableOpacity>
+        <Text style={styles.title}>{t('clarify.laterTitle')}</Text>
+        <Text style={styles.body}>{t('clarify.laterBody')}</Text>
+        <TouchableOpacity style={styles.btn} onPress={close}><Text style={styles.btnText}>{t('common.close')}</Text></TouchableOpacity>
       </View>
     );
   }
@@ -413,7 +417,7 @@ export default function ClarifierScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={confirmClose} hitSlop={12} accessibilityLabel="Fermer l'entretien">
+        <TouchableOpacity onPress={confirmClose} hitSlop={12} accessibilityLabel={t('clarify.closeA11y')}>
           <Text style={styles.close}>✕</Text>
         </TouchableOpacity>
       </View>

@@ -9,16 +9,19 @@ import { logEvent, syncSubscription } from '../lib/api';
 import { PaywallSource, usePremium } from '../lib/premium';
 import { buy, hasActivePremium, loadOffer, PaywallOffer, restore, STORE_NAME } from '../lib/purchases';
 import { annualSavingsPercent, ctaLabel, PlanKind, termsLine, trialOf, TrialInfo } from '../lib/paywallText';
+import { useTranslation } from 'react-i18next';
+import type { Language } from '../i18n';
 
 const EULA_URL    = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL ?? 'https://pilotage.akambi.com/confidentialite';
 
-const BENEFITS = [
-  '🎙️  Capture vocale illimitée de tes tâches',
-  '🔥  Tes 3 priorités du jour, calculées chaque soir',
-  '⏰  Rappels matin, midi, soir (push ou SMS)',
-  '💡  Suggestions de tâches pour chaque réalisation',
-];
+/** Page de confidentialité dans la langue de l'app (?lang=en, 1.6.0). */
+function privacyUrl(lang: Language) {
+  return lang === 'en' ? `${PRIVACY_URL}${PRIVACY_URL.includes('?') ? '&' : '?'}lang=en` : PRIVACY_URL;
+}
+
+// paywall.benefits.0 … 3 (i18n).
+const BENEFITS = ['0', '1', '2', '3'] as const;
 
 type LoadState = 'loading' | 'ready' | 'error';
 
@@ -29,6 +32,8 @@ export default function PaywallScreen() {
   const [offer,    setOffer]    = useState<PaywallOffer | null>(null);
   const [selected, setSelected] = useState<PlanKind>('annual');
   const [busy,     setBusy]     = useState<'buy' | 'restore' | null>(null);
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language as Language;
 
   const load = useCallback(async () => {
     setState('loading');
@@ -78,10 +83,10 @@ export default function PaywallScreen() {
       if (hasActivePremium(res.info)) {
         await afterEntitlement();
       } else {
-        Alert.alert('Achat en attente', 'Ton achat est en cours de validation par le store. Ton accès sera activé dès sa confirmation.');
+        Alert.alert(t('paywall.pendingTitle'), t('paywall.pendingBody'));
       }
     } else if (res.status === 'error') {
-      Alert.alert('Achat impossible', res.message);
+      Alert.alert(t('paywall.buyFailed'), res.message);
     }
     setBusy(null);
   }
@@ -95,13 +100,13 @@ export default function PaywallScreen() {
       const found = hasActivePremium(info);
       logEvent('restore', { found, platform: Platform.OS });
       if (found) {
-        Alert.alert('Achats restaurés', 'Ton abonnement Premium est actif.');
+        Alert.alert(t('settings.restored'), t('settings.restoredBody'));
         await afterEntitlement();
       } else {
-        Alert.alert('Aucun achat à restaurer', `Aucun abonnement actif n'a été trouvé pour ce compte ${STORE_NAME}.`);
+        Alert.alert(t('settings.nothingToRestore'), t('settings.nothingToRestoreBody', { store: STORE_NAME }));
       }
     } catch (e: any) {
-      Alert.alert('Restauration impossible', e?.message ?? 'Réessaie plus tard.');
+      Alert.alert(t('settings.restoreFailed'), e?.message ?? t('settings.tryLater'));
     } finally {
       setBusy(null);
     }
@@ -126,17 +131,17 @@ export default function PaywallScreen() {
         accessibilityState={{ selected: active }}
       >
         <View style={styles.planHeader}>
-          <Text style={styles.planTitle}>{kind === 'annual' ? 'Annuel' : 'Mensuel'}</Text>
-          {kind === 'annual' && <Text style={styles.recommended}>Recommandé</Text>}
-          {kind === 'annual' && savings !== null && <Text style={styles.savings}>Économise {savings} %</Text>}
+          <Text style={styles.planTitle}>{kind === 'annual' ? t('paywall.annual') : t('paywall.monthly')}</Text>
+          {kind === 'annual' && <Text style={styles.recommended}>{t('paywall.recommended')}</Text>}
+          {kind === 'annual' && savings !== null && <Text style={styles.savings}>{t('paywall.save', { percent: savings })}</Text>}
         </View>
         <Text style={styles.planPrice}>
-          {pkg.product.priceString} <Text style={styles.planPeriod}>/ {kind === 'annual' ? 'an' : 'mois'}</Text>
+          {pkg.product.priceString} <Text style={styles.planPeriod}>/ {kind === 'annual' ? t('paywall.perYear') : t('paywall.perMonth')}</Text>
         </Text>
         {kind === 'annual' && pkg.product.pricePerMonthString && (
-          <Text style={styles.planSub}>soit {pkg.product.pricePerMonthString} par mois</Text>
+          <Text style={styles.planSub}>{t('paywall.perMonthEquiv', { price: pkg.product.pricePerMonthString })}</Text>
         )}
-        <Text style={styles.planTerms}>{termsLine(kind, pkg.product, trial)}</Text>
+        <Text style={styles.planTerms}>{termsLine(kind, pkg.product, trial, lang)}</Text>
       </TouchableOpacity>
     );
   }
@@ -144,26 +149,26 @@ export default function PaywallScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={close} accessibilityLabel="Fermer" hitSlop={16} disabled={!!busy}>
+        <TouchableOpacity onPress={close} accessibilityLabel={t('common.close')} hitSlop={16} disabled={!!busy}>
           <Text style={styles.close}>✕</Text>
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>RedSignal Premium</Text>
-        <Text style={styles.subtitle}>Reste concentré sur ce qui compte vraiment.</Text>
+        <Text style={styles.subtitle}>{t('paywall.subtitle')}</Text>
 
         <View style={styles.benefits}>
-          {BENEFITS.map(b => <Text key={b} style={styles.benefit}>{b}</Text>)}
+          {BENEFITS.map(b => <Text key={b} style={styles.benefit}>{t(`paywall.benefits.${b}`)}</Text>)}
         </View>
 
         {state === 'loading' && <ActivityIndicator color="#6c63ff" style={{ marginVertical: 40 }} />}
 
         {state === 'error' && (
           <View style={styles.errorBox}>
-            <Text style={styles.errorText}>Offres indisponibles pour le moment. Vérifie ta connexion et réessaie.</Text>
+            <Text style={styles.errorText}>{t('paywall.unavailable')}</Text>
             <TouchableOpacity style={styles.secondaryBtn} onPress={load}>
-              <Text style={styles.secondaryBtnText}>Réessayer</Text>
+              <Text style={styles.secondaryBtnText}>{t('common.retry')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -180,17 +185,16 @@ export default function PaywallScreen() {
             >
               {busy === 'buy'
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.ctaText}>{ctaLabel(selTrial)}</Text>}
+                : <Text style={styles.ctaText}>{ctaLabel(selTrial, lang)}</Text>}
             </TouchableOpacity>
 
             {selPkg && (
               <Text style={styles.legal}>
-                {termsLine(selected, selPkg.product, selTrial)}{' '}
+                {termsLine(selected, selPkg.product, selTrial, lang)}{' '}
                 {selTrial
-                  ? `Le paiement est débité sur ton compte ${STORE_NAME} à la fin de l'essai. `
-                  : `Le paiement est débité sur ton compte ${STORE_NAME} à la confirmation de l'achat. `}
-                L'abonnement se renouvelle automatiquement sauf annulation au moins 24 h avant la fin de la période en cours.
-                Tu peux le gérer ou l'annuler dans les réglages de ton compte {STORE_NAME}.
+                  ? t('paywall.chargedAfterTrial', { store: STORE_NAME })
+                  : t('paywall.chargedNow', { store: STORE_NAME })}{' '}
+                {t('paywall.renewal', { store: STORE_NAME })}
               </Text>
             )}
           </>
@@ -199,13 +203,13 @@ export default function PaywallScreen() {
         <TouchableOpacity style={styles.restoreBtn} onPress={handleRestore} disabled={!!busy || state === 'loading'}>
           {busy === 'restore'
             ? <ActivityIndicator color="#6c63ff" />
-            : <Text style={styles.restoreText}>Restaurer mes achats</Text>}
+            : <Text style={styles.restoreText}>{t('settings.restore')}</Text>}
         </TouchableOpacity>
 
         <View style={styles.links}>
-          <Text style={styles.link} onPress={() => Linking.openURL(EULA_URL)}>Conditions d'utilisation</Text>
+          <Text style={styles.link} onPress={() => Linking.openURL(EULA_URL)}>{t('paywall.terms')}</Text>
           <Text style={styles.linkSep}>·</Text>
-          <Text style={styles.link} onPress={() => Linking.openURL(PRIVACY_URL)}>Politique de confidentialité</Text>
+          <Text style={styles.link} onPress={() => Linking.openURL(privacyUrl(lang))}>{t('paywall.privacy')}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

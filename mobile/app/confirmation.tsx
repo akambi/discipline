@@ -5,11 +5,13 @@ import {
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchPrioritiesToday, confirmPriorities, markTaskComplete, Signal } from '../lib/api';
+import { useTranslation } from 'react-i18next';
+import { signalLabel } from '../components/SignalCard';
 
-const SIGNAL_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  critique:    { bg: '#450a0a', text: '#f87171', label: '🔴 Critique' },
-  important:   { bg: '#1c1917', text: '#fb923c', label: '🟠 Important' },
-  opportunite: { bg: '#0f2c1f', text: '#4ade80', label: '🟢 Opportunité' },
+const SIGNAL_STYLES: Record<string, { bg: string; text: string }> = {
+  critique:    { bg: '#450a0a', text: '#f87171' },
+  important:   { bg: '#1c1917', text: '#fb923c' },
+  opportunite: { bg: '#0f2c1f', text: '#4ade80' },
 };
 
 export default function ConfirmationScreen() {
@@ -18,6 +20,7 @@ export default function ConfirmationScreen() {
   const [loading,   setLoading]   = useState(true);
   const [answering, setAnswering] = useState(false);
   const [result,    setResult]    = useState<{ total: number; completes: number } | null>(null);
+  const { t } = useTranslation();
 
   useFocusEffect(useCallback(() => {
     fetchPrioritiesToday()
@@ -27,7 +30,7 @@ export default function ConfirmationScreen() {
         for (const s of res.signaux) initial[s.taskId] = true;
         setChecked(initial);
       })
-      .catch((e: any) => Alert.alert('Erreur', e.message))
+      .catch((e: any) => Alert.alert(t('common.error'), e.message))
       .finally(() => setLoading(false));
   }, []));
 
@@ -43,7 +46,7 @@ export default function ConfirmationScreen() {
       await confirmPriorities(signaux.length, completedTaskIds.length);
       setResult({ total: signaux.length, completes: completedTaskIds.length });
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setAnswering(false);
     }
@@ -61,7 +64,7 @@ export default function ConfirmationScreen() {
       >
         <View style={styles.cardHeader}>
           <Text style={[styles.rank, { color: style.text }]}>#{index + 1}</Text>
-          <Text style={[styles.signalLabel, { color: style.text }]}>{style.label}</Text>
+          <Text style={[styles.signalLabel, { color: style.text }]}>{signalLabel(signal.signal)}</Text>
           <View style={styles.checkboxSpacer} />
           <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
             {isChecked && <Text style={styles.checkboxIcon}>✓</Text>}
@@ -75,7 +78,7 @@ export default function ConfirmationScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.header}>As-tu fait tes 3 priorités ?</Text>
+        <Text style={styles.header}>{t('checkin.confirmTitle')}</Text>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>
@@ -87,10 +90,10 @@ export default function ConfirmationScreen() {
         <View style={styles.doneBox}>
           <Text style={styles.doneIcon}>{result.completes === result.total ? '🙌' : '💪'}</Text>
           <Text style={styles.doneText}>
-            {result.completes === result.total ? 'Bravo, à demain !' : 'Bien avancé, à demain !'}
+            {result.completes === result.total ? t('checkin.allDone') : t('checkin.someDone')}
           </Text>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-            <Text style={styles.backBtnText}>Fermer</Text>
+            <Text style={styles.backBtnText}>{t('common.close')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -106,7 +109,7 @@ export default function ConfirmationScreen() {
             >
               {answering
                 ? <ActivityIndicator size="small" color="#0f2c1f" />
-                : <Text style={styles.doneBtnText}>Valider</Text>
+                : <Text style={styles.doneBtnText}>{t('checkin.validate')}</Text>
               }
             </TouchableOpacity>
           </View>

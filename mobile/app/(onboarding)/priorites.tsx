@@ -6,6 +6,7 @@ import { ApiError, fetchPremieresPriorites, logEvent, Signal } from '../../lib/a
 import { usePremium } from '../../lib/premium';
 import { setOnboardingStep } from '../../lib/onboarding';
 import SignalCard from '../../components/SignalCard';
+import { useTranslation } from 'react-i18next';
 
 // Onboarding 1.5.0 — « Tes 3 premières priorités », calculées à partir de la
 // réalisation clarifiée : le moment où l'utilisateur voit l'utilité de l'app.
@@ -18,6 +19,7 @@ export default function PremieresPrioritesScreen() {
   const [signaux, setSignaux] = useState<Signal[]>([]);
   const [error,   setError]   = useState<string | null>(null);
   const paywallOpened = useRef(false);
+  const { t } = useTranslation();
 
   function load() {
     setLoading(true);
@@ -27,7 +29,7 @@ export default function PremieresPrioritesScreen() {
         setSignaux(res.signaux);
         logEvent('first_priorities_viewed', { count: res.signaux.length });
       })
-      .catch((e: any) => setError(e instanceof ApiError ? e.message : 'Pas de connexion. Réessaie dans un instant.'))
+      .catch((e: any) => setError(e instanceof ApiError ? e.message : t('onboarding.priorities.offline')))
       .finally(() => setLoading(false));
   }
 
@@ -64,32 +66,30 @@ export default function PremieresPrioritesScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Tes 3 premières priorités</Text>
-        <Text style={styles.subtitle}>
-          Ce que tu peux faire dès aujourd'hui pour avancer. Chaque soir, RedSignal les recalcule avec tes tâches.
-        </Text>
+        <Text style={styles.title}>{t('onboarding.priorities.title')}</Text>
+        <Text style={styles.subtitle}>{t('onboarding.priorities.subtitle')}</Text>
 
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator color="#6c63ff" size="large" />
-            <Text style={styles.loadingText}>Je prépare tes premières priorités…</Text>
+            <Text style={styles.loadingText}>{t('onboarding.priorities.loading')}</Text>
           </View>
         ) : error ? (
           <View style={styles.center}>
             <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity onPress={load}><Text style={styles.link}>Réessayer</Text></TouchableOpacity>
+            <TouchableOpacity onPress={load}><Text style={styles.link}>{t('common.retry')}</Text></TouchableOpacity>
           </View>
         ) : (
           signaux.slice(0, 3).map((s, i) => <SignalCard key={s.taskId} signal={s} index={i} />)
         )}
 
         {!loading && signaux.length > 0 && (
-          <Text style={styles.hint}>Ce sont des tâches comme les autres : tu peux les modifier ou les supprimer dans Tâches.</Text>
+          <Text style={styles.hint}>{t('onboarding.priorities.hint')}</Text>
         )}
       </ScrollView>
       <View style={styles.footer}>
         <TouchableOpacity style={[styles.btn, loading && styles.btnDisabled]} onPress={handleContinue} disabled={loading}>
-          <Text style={styles.btnText}>Continuer</Text>
+          <Text style={styles.btnText}>{t('common.continue')}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>

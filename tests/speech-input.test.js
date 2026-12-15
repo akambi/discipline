@@ -149,3 +149,29 @@ describe('fuseaux de l\'app', () => {
     expect(T.getDeviceTimezone()).toMatch(/\//);
   });
 });
+
+// ─── 1.6.0 : anglais (le français reste la valeur par défaut) ───────────────
+
+describe('anglais', () => {
+  test('messages d\'erreur de dictée', () => {
+    expect(S.speechErrorMessage('no-speech', 'en')).toMatch(/^I didn't hear anything/);
+    expect(S.speechErrorMessage('inconnu', 'en')).toMatch(/^Dictation didn't work/);
+    expect(S.speechErrorMessage('aborted', 'en')).toBeNull();
+    expect(S.speechErrorMessage('no-speech')).toMatch(/^Je n'ai rien entendu/);
+  });
+
+  test('textes d\'autorisation du micro', () => {
+    expect(S.speechTexts('fr').explainMessage).toBe(S.EXPLAIN_MESSAGE);
+    expect(S.speechTexts().blockedMessage).toBe(S.BLOCKED_MESSAGE);
+    expect(S.speechTexts('en').explainTitle).toBe('Dictate with the mic');
+    expect(Object.keys(S.speechTexts('en')).sort()).toEqual(Object.keys(S.speechTexts('fr')).sort());
+  });
+
+  test('fuseaux : noms anglais, recherche dans les deux langues', () => {
+    expect(T.timezoneLabel('Europe/London', 'en')).toBe('London');
+    expect(T.timezoneLabel('Europe/London')).toBe('Londres');
+    expect(T.searchTimezones('londres', [], 'en').map(o => o.label)).toContain('London');
+    expect(T.searchTimezones('london').map(o => o.label)).toContain('Londres');
+    expect(T.searchTimezones('', [], 'en').map(o => o.label)).toContain('Brussels');
+  });
+});

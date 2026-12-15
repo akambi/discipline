@@ -1,0 +1,20 @@
+{
+  "promise": {
+    "title": "Every day, RedSignal tells you the 3 actions that move forward what really matters to you.",
+    "subtitle": "Let's start with what you want to achieve.",
+    "start": "Let's go"
+  },
+  "capture": {
+    "title": "What's already on your list?",
+    "subtitle": "Dictate your current tasks: RedSignal will sort them and link them to your goal.",
+    "section": "Your tasks",
+    "done": "Done"
+  },
+  "priorities": {
+    "title": "Your first top 3",
+    "subtitle": "What you can do today to move forward. Every evening, RedSignal recalculates them with your tasks.",
+    "loading": "Preparing your first priorities…",
+    "offline": "No connection. Try again in a moment.",
+    "hint": "These are regular tasks: you can edit or delete them in Tasks."
+  }
+}

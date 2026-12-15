@@ -1,0 +1,6 @@
+{
+  "label": "Deadline",
+  "none": "No deadline",
+  "a11y": "{{label}}: {{value}}. Choose a date",
+  "a11yNone": "none"
+}

@@ -1,0 +1,36 @@
+{
+  "error": "Error",
+  "cancel": "Cancel",
+  "close": "Close",
+  "ok": "OK",
+  "save": "Save",
+  "saving": "Saving…",
+  "continue": "Continue",
+  "later": "Later",
+  "retry": "Try again",
+  "back": "Back",
+  "delete": "Delete",
+  "edit": "Edit",
+  "confirm": "Confirm",
+  "yes": "Yes",
+  "no": "No",
+  "add": "Add",
+  "skip": "Skip",
+  "loading": "Loading…",
+  "networkError": "Network error",
+  "genericError": "Something went wrong. Please try again.",
+  "weekdays": {
+    "0": "Sunday",
+    "1": "Monday",
+    "2": "Tuesday",
+    "3": "Wednesday",
+    "4": "Thursday",
+    "5": "Friday",
+    "6": "Saturday"
+  },
+  "languages": {
+    "fr": "Français",
+    "en": "English"
+  },
+  "remindersChannel": "Reminders"
+}

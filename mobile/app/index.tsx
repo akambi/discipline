@@ -1,5 +1,6 @@
 import { Redirect } from 'expo-router';
 import { useAuth } from '../lib/auth';
+import { needsLanguageChoice } from '../i18n';
 import { View, ActivityIndicator } from 'react-native';
 
 export default function Index() {
@@ -13,5 +14,6 @@ export default function Index() {
     );
   }
 
+  if (!user && needsLanguageChoice()) return <Redirect href="/(auth)/language" />;
   return <Redirect href={user ? '/(tabs)' : '/(auth)'} />;
 }

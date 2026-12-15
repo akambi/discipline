@@ -1,0 +1,6 @@
+{
+  "label": "Échéance",
+  "none": "Pas d'échéance",
+  "a11y": "{{label}} : {{value}}. Choisir une date",
+  "a11yNone": "aucune"
+}

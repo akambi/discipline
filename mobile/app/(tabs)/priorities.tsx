@@ -13,6 +13,7 @@ import { displayNameOf, useProfilNames } from '../../lib/profils';
 import PremiumGate from '../../components/PremiumGate';
 import SignalCard from '../../components/SignalCard';
 import { formatLocalDate } from '../../lib/labels';
+import { useTranslation } from 'react-i18next';
 
 function PrioritiesScreen() {
   const [signaux,       setSignaux]       = useState<Signal[]>([]);
@@ -28,6 +29,7 @@ function PrioritiesScreen() {
   // 1.5.0 : une carte à la fois — décrochage d'abord, sinon invitation à préciser (une seule fois).
   const [drift,      setDrift]      = useState<Profil | null>(null);
   const [invitation, setInvitation] = useState<Profil | null>(null);
+  const { t } = useTranslation();
 
   async function load() {
     try {
@@ -52,7 +54,7 @@ function PrioritiesScreen() {
       setDrift(d);
       setInvitation(d ? null : actives.find(p => p.clarity === 'vague' && !p.invitationPreciserVueAt) ?? null);
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -67,7 +69,7 @@ function PrioritiesScreen() {
       await recalculatePriorities();
       await load();
     } catch (e: any) {
-      Alert.alert('Erreur recalcul', e.message);
+      Alert.alert(t('priorities.recalcError'), e.message);
     } finally {
       setRecalculating(false);
     }
@@ -103,7 +105,7 @@ function PrioritiesScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.header}>Priorités du jour</Text>
+          <Text style={styles.header}>{t('priorities.title')}</Text>
           {date && <Text style={styles.date}>{formatLocalDate(date)}</Text>}
         </View>
         <View style={styles.headerActions}>
@@ -118,7 +120,7 @@ function PrioritiesScreen() {
           >
             {recalculating
               ? <ActivityIndicator size="small" color="#6c63ff" />
-              : <Text style={styles.recalcBtnText}>↻ Recalculer</Text>
+              : <Text style={styles.recalcBtnText}>{t('priorities.recalc')}</Text>
             }
           </TouchableOpacity>
         </View>
@@ -136,33 +138,31 @@ function PrioritiesScreen() {
           {drift && (
             <View style={styles.card}>
               <Text style={styles.cardText}>
-                Ta réalisation « {displayNameOf(drift)} » {drift.driftCard?.joursSansAvancer
-                  ? `n'a pas avancé depuis ${drift.driftCard.joursSansAvancer} jours`
-                  : "n'avance pas ces derniers temps"}. Est-ce toujours ta priorité ?
+                {drift.driftCard?.joursSansAvancer
+                  ? t('priorities.drift.stalledDays', { goal: displayNameOf(drift), count: drift.driftCard.joursSansAvancer })
+                  : t('priorities.drift.stalled', { goal: displayNameOf(drift) })}
               </Text>
               <TouchableOpacity style={styles.cardBtn} onPress={() => onDrift(drift, 'continue')}>
-                <Text style={styles.cardBtnText}>Toujours ma priorité</Text>
+                <Text style={styles.cardBtnText}>{t('priorities.drift.continue')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.cardBtn} onPress={() => onDrift(drift, 'modify')}>
-                <Text style={styles.cardBtnText}>Je veux la modifier</Text>
+                <Text style={styles.cardBtnText}>{t('priorities.drift.modify')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.cardBtn, styles.cardBtnLast]} onPress={() => onDrift(drift, 'pause')}>
-                <Text style={styles.cardBtnMuted}>Mettre en pause</Text>
+                <Text style={styles.cardBtnMuted}>{t('priorities.drift.pause')}</Text>
               </TouchableOpacity>
             </View>
           )}
 
           {invitation && (
             <View style={styles.card}>
-              <Text style={styles.cardText}>
-                Tes priorités seront plus utiles si tu précises ta réalisation « {displayNameOf(invitation)} ». 2 minutes ?
-              </Text>
+              <Text style={styles.cardText}>{t('priorities.invitation', { goal: displayNameOf(invitation) })}</Text>
               <View style={styles.cardRow}>
                 <TouchableOpacity style={styles.cardPrimary} onPress={() => onInvitation(invitation, true)}>
-                  <Text style={styles.cardPrimaryText}>Préciser</Text>
+                  <Text style={styles.cardPrimaryText}>{t('priorities.clarify')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => onInvitation(invitation, false)}>
-                  <Text style={styles.cardBtnMuted}>Plus tard</Text>
+                  <Text style={styles.cardBtnMuted}>{t('common.later')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -174,9 +174,7 @@ function PrioritiesScreen() {
               style={styles.contrainteBanner}
               onPress={() => router.push({ pathname: '/confirmer-contrainte', params: { profilId } })}
             >
-              <Text style={styles.contrainteBannerText}>
-                🤔 Ta situation a-t-elle changé pour {nom} ?
-              </Text>
+              <Text style={styles.contrainteBannerText}>{t('priorities.constraintBanner', { goal: nom })}</Text>
             </TouchableOpacity>
           ))}
 
@@ -187,7 +185,7 @@ function PrioritiesScreen() {
               onPress={() => router.push('/suggestions-review')}
             >
               <Text style={styles.suggestionBannerText}>
-                💡 De nouvelles idées de tâches sont disponibles pour {getProfilName(profilId) ?? 'une de tes réalisations'}
+                {t('priorities.suggestionsBanner', { goal: getProfilName(profilId) ?? t('priorities.oneOfYourGoals') })}
               </Text>
             </TouchableOpacity>
           ))}
@@ -195,11 +193,8 @@ function PrioritiesScreen() {
           {empty ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyIcon}>🌙</Text>
-              <Text style={styles.emptyTitle}>Pas encore de signaux</Text>
-              <Text style={styles.emptyText}>
-                Le moteur génère tes 3 priorités chaque soir à 21h.{'\n'}
-                Tu peux forcer le recalcul maintenant.
-              </Text>
+              <Text style={styles.emptyTitle}>{t('priorities.emptyTitle')}</Text>
+              <Text style={styles.emptyText}>{t('priorities.emptyText')}</Text>
             </View>
           ) : (
             signaux.map((s, i) => renderSignal(s, i))

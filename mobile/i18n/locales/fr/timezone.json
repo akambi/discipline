@@ -1,0 +1,8 @@
+{
+  "title": "Fuseau horaire",
+  "backToAuto": "Revenir à la détection automatique",
+  "deviceTz": "Fuseau de ton téléphone : {{tz}}",
+  "search": "Rechercher une ville ou un fuseau",
+  "common": "Fuseaux courants",
+  "empty": "Aucun fuseau trouvé."
+}

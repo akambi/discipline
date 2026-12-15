@@ -1,0 +1,15 @@
+{
+  "pauseFailed": "Couldn't pause it",
+  "kicker": "Weekly review",
+  "progressTitle": "What moved forward this week?",
+  "noneDone": "No tasks completed this week — that's okay, it's a good time to adjust.",
+  "dictate": "Dictate a win",
+  "notePlaceholder": "Any other progress? (optional)",
+  "stillPriority": "Is it still your priority?",
+  "modify": "Change it",
+  "pause": "Pause it",
+  "obstacleTitle": "Is your main obstacle still:",
+  "obstacle": "“{{obstacle}}”?",
+  "changed": "It's changed",
+  "skipAll": "Skip the review"
+}

@@ -6,6 +6,7 @@ import { logEvent } from '../../lib/api';
 import { setOnboardingStep } from '../../lib/onboarding';
 import CaptureBurst from '../../components/CaptureBurst';
 import PremiumGate from '../../components/PremiumGate';
+import { useTranslation } from 'react-i18next';
 
 // Onboarding 1.5.0 — dernière étape : capturer les tâches déjà en tête
 // (même capture en rafale que le rituel). Réservée à Premium, comme la capture.
@@ -18,16 +19,17 @@ function finish(count: number) {
 
 export default function OnboardingCaptureScreen() {
   const captured = useRef(0);
+  const { t } = useTranslation();
   return (
     <SafeAreaView style={styles.container}>
       <PremiumGate feature="capture" onClose={() => finish(0)}>
         <View style={styles.body}>
           <CaptureBurst
-            title="Qu'as-tu déjà sur ta liste ?"
-            subtitle="Dicte tes tâches en cours : RedSignal les classera et les reliera à ta réalisation."
-            sectionLabel="Tes tâches"
-            doneLabel="Terminer"
-            skipLabel="Plus tard"
+            title={t('onboarding.capture.title')}
+            subtitle={t('onboarding.capture.subtitle')}
+            sectionLabel={t('onboarding.capture.section')}
+            doneLabel={t('onboarding.capture.done')}
+            skipLabel={t('common.later')}
             onCapturedChange={n => { captured.current = n; }}
             onNext={() => finish(captured.current)}
             onSkip={() => finish(captured.current)}

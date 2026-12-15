@@ -1,0 +1,20 @@
+{
+  "promise": {
+    "title": "Chaque jour, RedSignal te dit les 3 actions qui font avancer ce qui compte vraiment pour toi.",
+    "subtitle": "Commençons par ce que tu veux accomplir.",
+    "start": "C'est parti"
+  },
+  "capture": {
+    "title": "Qu'as-tu déjà sur ta liste ?",
+    "subtitle": "Dicte tes tâches en cours : RedSignal les classera et les reliera à ta réalisation.",
+    "section": "Tes tâches",
+    "done": "Terminer"
+  },
+  "priorities": {
+    "title": "Tes 3 premières priorités",
+    "subtitle": "Ce que tu peux faire dès aujourd'hui pour avancer. Chaque soir, RedSignal les recalcule avec tes tâches.",
+    "loading": "Je prépare tes premières priorités…",
+    "offline": "Pas de connexion. Réessaie dans un instant.",
+    "hint": "Ce sont des tâches comme les autres : tu peux les modifier ou les supprimer dans Tâches."
+  }
+}

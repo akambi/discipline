@@ -1,0 +1,17 @@
+{
+  "saveFailed": "Couldn't save the task",
+  "confirmTitle": "Confirm task",
+  "saved": "✅ Task saved",
+  "another": "Capture another task",
+  "editPlaceholder": "Edit the text if needed…",
+  "restart": "Start over",
+  "send": "Send",
+  "title": "Capture a task",
+  "subtitle": "Tap the mic and say your task",
+  "listening": "Listening…",
+  "speakNow": "Go ahead, I'm listening…",
+  "orType": "Or type your task:",
+  "typePlaceholder": "Type a task…",
+  "continue": "Continue →",
+  "ritual": "🌙  Evening check-in"
+}

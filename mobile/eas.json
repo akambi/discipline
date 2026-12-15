@@ -6,14 +6,16 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "development"
     },
     "preview": {
       "autoIncrement": true,
       "distribution": "internal",
       "ios": {
         "simulator": false
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "autoIncrement": true,
@@ -21,7 +23,8 @@
         "buildArtifactPaths": [
           "android/app/build/outputs/mapping/release/mapping.txt"
         ]
-      }
+      },
+      "channel": "production"
     }
   },
   "submit": {

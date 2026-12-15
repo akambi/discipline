@@ -1,0 +1,12 @@
+{
+  "title": "You did it!",
+  "in": "In {{duration}}",
+  "days_one": "{{count}} day",
+  "days_other": "{{count}} days",
+  "months_one": "{{count}} month",
+  "months_other": "{{count}} months",
+  "tasks_one": "{{count}} task completed to get there",
+  "tasks_other": "{{count}} tasks completed to get there",
+  "body": "Take a moment to enjoy it. When you're ready, set your next goal.",
+  "next": "Set my next goal"
+}

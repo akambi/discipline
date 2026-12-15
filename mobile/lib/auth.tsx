@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { unregisterPushToken } from './api';
 import { clearStoredPushToken, getStoredPushToken } from './push';
+import { syncLanguageAfterLogin } from './languageSync';
 
 interface AuthUser {
   token:    string;
@@ -14,7 +15,8 @@ interface AuthUser {
 interface AuthContextType {
   user:    AuthUser | null;
   loading: boolean;
-  signIn:  (userData: AuthUser) => Promise<void>;
+  /** language : langue du compte renvoyée par la connexion (1.6.0). */
+  signIn:  (userData: AuthUser, session?: { language?: string | null }) => Promise<void>;
   /** Met à jour l'utilisateur gardé en mémoire (ex. fuseau corrigé). */
   updateUser: (patch: Partial<Omit<AuthUser, 'token'>>) => Promise<void>;
   /** skipServer : compte déjà supprimé côté serveur, rien à désinscrire. */
@@ -35,9 +37,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  async function signIn(userData: AuthUser) {
+  async function signIn(userData: AuthUser, session: { language?: string | null } = {}) {
     await AsyncStorage.setItem('auth_user',  JSON.stringify(userData));
     await AsyncStorage.setItem('jwt_token',  userData.token);
+    // Langue réglée avant d'afficher les écrans connectés (voir lib/languageSync.ts).
+    await syncLanguageAfterLogin(session.language).catch(() => {});
     setUser(userData);
   }
 

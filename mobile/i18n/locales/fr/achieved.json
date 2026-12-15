@@ -1,0 +1,12 @@
+{
+  "title": "Bravo, c'est accompli !",
+  "in": "En {{duration}}",
+  "days_one": "{{count}} jour",
+  "days_other": "{{count}} jours",
+  "months_one": "{{count}} mois",
+  "months_other": "{{count}} mois",
+  "tasks_one": "{{count}} tâche terminée pour y arriver",
+  "tasks_other": "{{count}} tâches terminées pour y arriver",
+  "body": "Prends le temps de savourer. Quand tu es prêt·e, définis ta prochaine réalisation.",
+  "next": "Définir ma prochaine réalisation"
+}

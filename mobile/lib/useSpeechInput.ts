@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { canTranscribeOnDevice, markOnDeviceUnavailable, SPEECH_LANG } from './speech';
+import { canTranscribeOnDevice, markOnDeviceUnavailable, speechLang } from './speech';
+import { currentLanguage } from '../i18n';
 import { logEvent } from './api';
 import {
   startWithPermission, showBlockedFlow, refreshAfterResume, speechErrorMessage,
   isUnexpectedSpeechError, isPermissionError,
-  EXPLAIN_TITLE, EXPLAIN_MESSAGE, BLOCKED_TITLE, BLOCKED_MESSAGE,
+  speechTexts,
   type SpeechPermissionDeps, type MicPermission,
 } from './speechPermission';
 
@@ -30,19 +31,21 @@ async function askPermissions(): Promise<MicPermission> {
 }
 
 function explain(): Promise<boolean> {
+  const T = speechTexts(currentLanguage());
   return new Promise(resolve => {
-    Alert.alert(EXPLAIN_TITLE, EXPLAIN_MESSAGE, [
-      { text: 'Plus tard', style: 'cancel', onPress: () => resolve(false) },
-      { text: 'Continuer', onPress: () => resolve(true) },
+    Alert.alert(T.explainTitle, T.explainMessage, [
+      { text: T.later, style: 'cancel', onPress: () => resolve(false) },
+      { text: T.continue, onPress: () => resolve(true) },
     ], { cancelable: true, onDismiss: () => resolve(false) });
   });
 }
 
 function showBlocked(): Promise<'settings' | 'write' | 'dismiss'> {
+  const T = speechTexts(currentLanguage());
   return new Promise(resolve => {
-    Alert.alert(BLOCKED_TITLE, BLOCKED_MESSAGE, [
-      { text: 'Écrire plutôt', style: 'cancel', onPress: () => resolve('write') },
-      { text: 'Ouvrir les réglages', onPress: () => resolve('settings') },
+    Alert.alert(T.blockedTitle, T.blockedMessage, [
+      { text: T.writeInstead, style: 'cancel', onPress: () => resolve('write') },
+      { text: T.openSettings, onPress: () => resolve('settings') },
     ], { cancelable: true, onDismiss: () => resolve('dismiss') });
   });
 }
@@ -73,7 +76,7 @@ export function useSpeechInput({ onFinal, onWriteInstead, screen }: Options) {
     onDeviceRun.current = onDevice;
     try {
       ExpoSpeechRecognitionModule.start({
-        lang:           SPEECH_LANG,
+        lang:           speechLang(currentLanguage()),
         interimResults: true,
         continuous:     false,
         ...(onDevice ? { requiresOnDeviceRecognition: true } : {}),
@@ -92,7 +95,7 @@ export function useSpeechInput({ onFinal, onWriteInstead, screen }: Options) {
     writeInstead: () => onWriteRef.current?.(),
     begin: async () => {
       setTranscript('');
-      startRecognition(await canTranscribeOnDevice(SPEECH_LANG));
+      startRecognition(await canTranscribeOnDevice(speechLang(currentLanguage())));
     },
     track,
   };
@@ -100,8 +103,9 @@ export function useSpeechInput({ onFinal, onWriteInstead, screen }: Options) {
   function reportError(code: string) {
     setListening(false);
     if (isUnexpectedSpeechError(code)) track('speech_error', { code, screen });
-    const msg = speechErrorMessage(code);
-    if (msg) Alert.alert('Dictée', msg);
+    const lang = currentLanguage();
+    const msg = speechErrorMessage(code, lang);
+    if (msg) Alert.alert(speechTexts(lang).dictation, msg);
   }
 
   useSpeechRecognitionEvent('start',  () => setListening(true));
@@ -114,7 +118,7 @@ export function useSpeechInput({ onFinal, onWriteInstead, screen }: Options) {
   useSpeechRecognitionEvent('error', e => {
     if (onDeviceRun.current && ['language-not-supported', 'service-not-allowed', 'client'].includes(e.error)) {
       onDeviceRun.current = false;
-      markOnDeviceUnavailable();
+      markOnDeviceUnavailable(speechLang(currentLanguage()));
       startRecognition(false);
       return;
     }

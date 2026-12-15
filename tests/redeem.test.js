@@ -152,6 +152,34 @@ describe('activation réussie', () => {
   });
 });
 
+describe('1.6.0 : langue (page /club en anglais)', () => {
+  test('language en : compte en anglais, date « Dec 25 », email en anglais', async () => {
+    const r = await call(ok({ language: 'en' }));
+    expect(r.status).toBe(200);
+    expect(r.body.untilLabel).toBe('Dec 25');
+    const [, userOp] = transact();
+    expect(userOp.Put.Item.language).toBe('en');
+    const mail = sesMock.commandCalls(SendEmailCommand)[0].args[0].input;
+    expect(mail.Message.Subject.Data).not.toBe('Ton accès RedSignal est activé');
+    expect(mail.Message.Body.Text.Data).toContain('Dec 25, 2026');
+    expect(mail.Message.Body.Text.Data).not.toMatch(/jusqu'au|Installe/);
+  });
+
+  test('sans langue : compte en français (comportement 1.5.x)', async () => {
+    await call(ok());
+    const [, userOp] = transact();
+    expect(userOp.Put.Item.language).toBe('fr');
+  });
+
+  test('refus traduit en anglais', async () => {
+    codeItem = null;
+    const en = await call(ok({ language: 'en' }));
+    expect(en.status).toBeGreaterThanOrEqual(400);
+    expect(en.body.error).toBe(require('../lambdas/auth/i18n').t('en', `redeem.${en.body.code}`));
+    expect(en.body.error).not.toMatch(/[àéè]|Ce code|ton /);
+  });
+});
+
 describe('refus', () => {
   test.each([
     ['email invalide', ok({ email: 'pas-un-email' }), 400, 'invalid_email'],

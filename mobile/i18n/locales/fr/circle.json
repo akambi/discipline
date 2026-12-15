@@ -1,0 +1,9 @@
+{
+  "title": "Mon Cercle",
+  "empty": "Ton cercle n'a pas encore de nouvelles à partager",
+  "today": "aujourd'hui",
+  "daysAgo_one": "il y a {{count}} jour",
+  "daysAgo_other": "il y a {{count}} jours",
+  "monthsAgo_one": "il y a {{count}} mois",
+  "monthsAgo_other": "il y a {{count}} mois"
+}

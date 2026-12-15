@@ -11,11 +11,13 @@ import { categoryLabel } from '../../lib/labels';
 import { useSpeechInput } from '../../lib/useSpeechInput';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import PremiumGate from '../../components/PremiumGate';
+import { useTranslation } from 'react-i18next';
 
 type Screen = 'capture' | 'confirm';
 
 function CaptureScreen() {
   const { refreshProfilNames } = useProfilNames();
+  const { t } = useTranslation();
   // Réalisation créée ou supprimée ailleurs : liste des noms à jour pour l'étiquette du résultat.
   useFocusEffect(useCallback(() => { refreshProfilNames(); }, [refreshProfilNames]));
   const [screen,     setScreen]     = useState<Screen>('capture');
@@ -45,7 +47,7 @@ function CaptureScreen() {
       const res = await captureTask(editedText.trim());
       setResult({ category: res.category, profilLie: res.profilLie });
     } catch (e: any) {
-      Alert.alert('Erreur', e.message ?? 'Impossible de sauvegarder la tâche');
+      Alert.alert(t('common.error'), e.message ?? t('capture.saveFailed'));
     } finally {
       setLoading(false);
     }
@@ -67,17 +69,17 @@ function CaptureScreen() {
         >
           <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
             <View style={styles.content}>
-              <Text style={styles.header}>Confirmer la tâche</Text>
+              <Text style={styles.header}>{t('capture.confirmTitle')}</Text>
 
               {result ? (
                 <View style={styles.resultBox}>
-                  <Text style={styles.resultTitle}>✅ Tâche sauvegardée</Text>
+                  <Text style={styles.resultTitle}>{t('capture.saved')}</Text>
                   <View style={styles.badges}>
                     <Text style={styles.badge}>{categoryLabel(result.category)}</Text>
                     <ProfilBadge profilId={result.profilLie} style={[styles.badge, styles.badgeProfil]} />
                   </View>
                   <TouchableOpacity style={styles.btn} onPress={handleReset}>
-                    <Text style={styles.btnText}>Capturer une autre tâche</Text>
+                    <Text style={styles.btnText}>{t('capture.another')}</Text>
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -88,12 +90,12 @@ function CaptureScreen() {
                     onChangeText={setEditedText}
                     multiline
                     autoFocus
-                    placeholder="Modifie le texte si nécessaire…"
+                    placeholder={t('capture.editPlaceholder')}
                     placeholderTextColor="#666"
                   />
                   <View style={styles.row}>
                     <TouchableOpacity style={[styles.btn, styles.btnSecondary]} onPress={handleReset}>
-                      <Text style={[styles.btnText, { color: '#aaa' }]}>Recommencer</Text>
+                      <Text style={[styles.btnText, { color: '#aaa' }]}>{t('capture.restart')}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.btn, !editedText.trim() && styles.btnDisabled]}
@@ -102,7 +104,7 @@ function CaptureScreen() {
                     >
                       {loading
                         ? <ActivityIndicator color="#fff" />
-                        : <Text style={styles.btnText}>Envoyer</Text>
+                        : <Text style={styles.btnText}>{t('capture.send')}</Text>
                       }
                     </TouchableOpacity>
                   </View>
@@ -123,8 +125,8 @@ function CaptureScreen() {
       >
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <View style={styles.content}>
-            <Text style={styles.header}>Capturer une tâche</Text>
-            <Text style={styles.subtitle}>Appuie sur le micro et dicte ta tâche</Text>
+            <Text style={styles.header}>{t('capture.title')}</Text>
+            <Text style={styles.subtitle}>{t('capture.subtitle')}</Text>
 
             <TouchableOpacity
               style={[styles.micBtn, listening && styles.micBtnActive]}
@@ -135,7 +137,7 @@ function CaptureScreen() {
             </TouchableOpacity>
 
             {listening && (
-              <Text style={styles.listeningLabel}>Écoute en cours…</Text>
+              <Text style={styles.listeningLabel}>{t('capture.listening')}</Text>
             )}
 
             {listening ? (
@@ -144,20 +146,20 @@ function CaptureScreen() {
                   <Text style={styles.transcriptText}>{transcript}</Text>
                 </ScrollView>
               ) : (
-                <Text style={styles.hint}>Parle maintenant…</Text>
+                <Text style={styles.hint}>{t('capture.speakNow')}</Text>
               )
             ) : (
-              !transcript && <Text style={styles.hint}>Ou tape ta tâche directement :</Text>
+              !transcript && <Text style={styles.hint}>{t('capture.orType')}</Text>
             )}
 
             {!listening && (
               <TextInput
                 ref={typeInputRef}
                 style={styles.typeInput}
-                placeholder="Taper une tâche manuellement…"
+                placeholder={t('capture.typePlaceholder')}
                 placeholderTextColor="#666"
                 value={transcript}
-                onChangeText={t => { setTranscript(t); setEditedText(t); }}
+                onChangeText={v => { setTranscript(v); setEditedText(v); }}
                 multiline
                 returnKeyType="done"
                 onSubmitEditing={() => transcript && setScreen('confirm')}
@@ -166,13 +168,13 @@ function CaptureScreen() {
 
             {!listening && transcript ? (
               <TouchableOpacity style={styles.btn} onPress={() => { setEditedText(transcript); setScreen('confirm'); }}>
-                <Text style={styles.btnText}>Continuer →</Text>
+                <Text style={styles.btnText}>{t('capture.continue')}</Text>
               </TouchableOpacity>
             ) : null}
 
             {!listening && (
               <TouchableOpacity style={styles.rituelBtn} onPress={() => router.push('/rituel?src=bouton' as Href)}>
-                <Text style={styles.rituelBtnText}>🌙  Rituel de fin de journée</Text>
+                <Text style={styles.rituelBtnText}>{t('capture.ritual')}</Text>
               </TouchableOpacity>
             )}
           </View>

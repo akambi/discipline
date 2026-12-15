@@ -17,6 +17,7 @@ const { DynamoDBDocumentClient, GetCommand, ScanCommand }  = require('@aws-sdk/l
 // quel plutôt que dupliqué, ce script n'étant pas déployé comme un zip Lambda
 // indépendant (voir lambdas/api/index.js pour la même remarque sur generateSuggestions.js).
 const { sendExpoPush } = require('../lambdas/push-morning/expo-push');
+const { t, userLanguage } = require('../lambdas/push-morning/i18n');
 
 const REGION              = process.env.DYNAMODB_REGION || 'us-east-1';
 const TABLE_USERS         = process.env.TABLE_USERS         || 'discipline_users';
@@ -55,14 +56,31 @@ async function notifyCercleEvent(cercle, eventId) {
     return;
   }
 
-  const title   = truncate(cercleEvent.titre || 'Nouvelle du cercle', MAX_LINE_LENGTH);
-  const body    = truncate(cercleEvent.contenu || '', MAX_BODY_LENGTH);
-  const messages = users.map(u => ({
-    to:    u.expoPushToken,
-    title,
-    body,
-    data:  { screen: 'cercle' },
-  }));
+  // 1.6.0 : un membre anglophone reçoit la version anglaise (titreEn /
+  // contenuEn) ; sans traduction, il n'est pas notifié (jamais de texte
+  // français pour lui, voir docs/SPEC-i18n.md §4.1).
+  const hasEn = !!(cercleEvent.titreEn && cercleEvent.contenuEn);
+  const messages = [];
+  let skippedEn = 0;
+  for (const u of users) {
+    const lang = userLanguage(u);
+    if (lang === 'en' && !hasEn) { skippedEn++; continue; }
+    const titre   = lang === 'en' ? cercleEvent.titreEn : cercleEvent.titre;
+    const contenu = lang === 'en' ? cercleEvent.contenuEn : cercleEvent.contenu;
+    messages.push({
+      to:    u.expoPushToken,
+      title: truncate(titre || t(lang, 'push.circle.title'), MAX_LINE_LENGTH),
+      body:  truncate(contenu || '', MAX_BODY_LENGTH),
+      data:  { screen: 'cercle' },
+    });
+  }
+  if (skippedEn > 0) {
+    console.log(`⚠️  ${skippedEn} membre(s) anglophone(s) non notifié(s) : ajoute titreEn et contenuEn à l'événement.`);
+  }
+  if (messages.length === 0) {
+    console.log('Aucun message à envoyer.');
+    return;
+  }
 
   const results = await sendExpoPush(messages);
   console.log(`Notifié ${messages.length} utilisateur(s) du cercle "${cercle}" pour l'événement "${eventId}".`);

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Text, StyleProp, TextStyle } from 'react-native';
 import { fetchProfils, Profil } from './api';
+import i18n from '../i18n';
 import { useAuth } from './auth';
 
 // Les tâches et les signaux référencent une réalisation par son identifiant
@@ -94,7 +95,7 @@ export function ProfilBadge({ profilId, style }: { profilId: string | null | und
       style={[{ maxWidth: '60%', flexShrink: 1 }, style]}
       numberOfLines={1}
       ellipsizeMode="tail"
-      accessibilityLabel={`Réalisation : ${name}`}
+      accessibilityLabel={i18n.t('goals.badgeA11y', { goal: name })}
     >
       {name}
     </Text>

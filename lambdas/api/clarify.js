@@ -12,6 +12,7 @@
 //   CLARITY_MODEL  évaluation de clarté    (défaut claude-haiku-5-5)
 
 const Anthropic = require('@anthropic-ai/sdk');
+const { promptLanguageBlock } = require('./i18n');
 
 const DEFAULT_CLARIFY_MODEL = 'claude-sonnet-5-5';
 const DEFAULT_CLARITY_MODEL = 'claude-haiku-5-5';
@@ -209,7 +210,7 @@ function localDate(timezone, now = new Date()) {
  * @param {number} [p.maxRelances]     défaut 3 (2 en mode verification / obstacle)
  * @param {string} [p.timezone]        fuseau de l'utilisateur, pour la date du jour
  */
-async function nextTurn({ mode, relancesFaites = 0, echanges = [], reponse, champsConnus = null, maxRelances, timezone, now = new Date(), client = getClient(), model = clarifyModel() }) {
+async function nextTurn({ mode, relancesFaites = 0, echanges = [], reponse, champsConnus = null, maxRelances, timezone, language = 'fr', now = new Date(), client = getClient(), model = clarifyModel() }) {
   const max = maxRelances ?? (mode === 'verification' || mode === 'obstacle' ? 2 : MAX_RELANCES);
   const relancesRestantes = Math.max(0, max - relancesFaites);
   const etat = {
@@ -220,7 +221,9 @@ async function nextTurn({ mode, relancesFaites = 0, echanges = [], reponse, cham
     ...(champsConnus ? { champs_connus: champsConnus } : {}),
     echanges,
   };
-  const user = `État de l'entretien :\n${JSON.stringify(etat, null, 2)}\n\n<reponse_utilisateur>\n${clean(reponse, 2000)}\n</reponse_utilisateur>`;
+  // 1.6.0 : consigne de langue dans le message utilisateur, jamais dans le
+  // prompt système (qui reste identique pour garder le cache).
+  const user = `État de l'entretien :\n${JSON.stringify(etat, null, 2)}\n\n<reponse_utilisateur>\n${clean(reponse, 2000)}\n</reponse_utilisateur>${promptLanguageBlock(language)}`;
 
   const { data, usage, model: servedBy } = await callModel({
     client, model, system: SYSTEM_PROMPT, user, schema: turnSchema(relancesRestantes), maxTokens: 8000,
@@ -313,7 +316,7 @@ const FIRST_ACTIONS_SCHEMA = {
 };
 
 /** @param {{ title, why?, deadline?, mainObstacle?, lever? }} realisation */
-async function firstActions(realisation, { timezone, now = new Date(), pays = null, client = getClient(), model = clarifyModel() } = {}) {
+async function firstActions(realisation, { timezone, now = new Date(), pays = null, language = 'fr', client = getClient(), model = clarifyModel() } = {}) {
   const champs = {
     realisation: realisation.title || realisation.nom || '',
     pourquoi: realisation.why || '',
@@ -321,7 +324,7 @@ async function firstActions(realisation, { timezone, now = new Date(), pays = nu
     obstacle_principal: realisation.mainObstacle || realisation.contrainte || '',
     levier: realisation.lever || '',
   };
-  const user = `Date du jour : ${localDate(timezone, now)}.${pays ? ` Pays : ${pays}.` : ''}\n\n<realisation>\n${JSON.stringify(champs, null, 2)}\n</realisation>`;
+  const user = `Date du jour : ${localDate(timezone, now)}.${pays ? ` Pays : ${pays}.` : ''}\n\n<realisation>\n${JSON.stringify(champs, null, 2)}\n</realisation>${promptLanguageBlock(language)}`;
   const { data, usage, model: servedBy } = await callModel({
     client, model, system: FIRST_ACTIONS_SYSTEM_PROMPT, user, schema: FIRST_ACTIONS_SCHEMA, maxTokens: 8000,
   });

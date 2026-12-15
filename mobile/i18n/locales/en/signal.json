@@ -1,0 +1,7 @@
+{
+  "critique": "🔴 Critical",
+  "important": "🟠 Important",
+  "opportunite": "🟢 Opportunity",
+  "middayTitle": "Midday reminder",
+  "defaultQuestion": "Did you do today's critical signal?"
+}

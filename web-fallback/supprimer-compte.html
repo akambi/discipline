@@ -36,7 +36,7 @@
   </style>
 </head>
 <body>
-  <main>
+  <main data-lang="fr">
     <h1>Supprimer mon compte RedSignal</h1>
     <p class="lead">Tu peux supprimer ton compte et toutes tes données à tout moment, directement depuis l'application.</p>
 
@@ -50,7 +50,7 @@
 
     <h2>Données supprimées</h2>
     <ul>
-      <li>Ton compte (adresse email, prénom, fuseau horaire).</li>
+      <li>Ton compte (adresse email, prénom, fuseau horaire, langue).</li>
       <li>Tes tâches, réalisations, contraintes, priorités et suggestions.</li>
       <li>Tes préférences de rappels et ton numéro de téléphone.</li>
       <li>Les jetons techniques liés à ton compte (notifications, liens de connexion).</li>
@@ -80,5 +80,59 @@
       RedSignal — <a href="/confidentialite">Politique de confidentialité</a>
     </footer>
   </main>
+  <main data-lang="en" lang="en" hidden>
+    <h1>Delete my RedSignal account</h1>
+    <p class="lead">You can delete your account and all your data at any time, right from the app.</p>
+
+    <h2>From the app</h2>
+    <ol>
+      <li>Open RedSignal and sign in.</li>
+      <li>Go to the <strong>Settings</strong> tab.</li>
+      <li>At the very bottom, tap <strong>Delete my account</strong>.</li>
+      <li>Confirm twice. Deletion is immediate and permanent.</li>
+    </ol>
+
+    <h2>Data deleted</h2>
+    <ul>
+      <li>Your account (email address, first name, time zone, language).</li>
+      <li>Your tasks, goals, blockers, priorities and suggestions.</li>
+      <li>Your reminder preferences and phone number.</li>
+      <li>Technical tokens linked to your account (notifications, sign-in links).</li>
+      <li>Subscription information associated with your account.</li>
+    </ul>
+
+    <h2>Data kept</h2>
+    <ul>
+      <li>No account data is kept after deletion.</li>
+      <li>Our servers' technical logs, which may contain your internal ID, are deleted automatically after 90 days at most.</li>
+      <li>Invoices and payment history stay with Apple or Google, who handle payments.</li>
+    </ul>
+
+    <div class="box">
+      <p><strong>Important: deleting your account does not cancel your subscription.</strong><br>
+      To stop being charged, cancel it from:</p>
+      <ul>
+        <li>iPhone: <a href="https://apps.apple.com/account/subscriptions">Apple Settings &gt; Subscriptions</a></li>
+        <li>Android: <a href="https://play.google.com/store/account/subscriptions">Google Play &gt; Subscriptions</a></li>
+      </ul>
+    </div>
+
+    <h2>Can't access the app anymore?</h2>
+    <p>Email us at <a href="mailto:akambi@reussiraletranger.com?subject=Delete%20my%20RedSignal%20account">akambi@reussiraletranger.com</a> from your account's email address, with the subject “Delete my RedSignal account”. We will delete your account and all the data listed above within 30 days at most, and confirm the deletion by email.</p>
+
+    <footer>
+      RedSignal — <a href="/confidentialite?lang=en">Privacy Policy</a>
+    </footer>
+  </main>
+  <script>
+    // Langue de la page (1.6.0) : ?lang=fr|en, sinon langue du navigateur.
+    (function () {
+      var q = new URLSearchParams(location.search).get('lang');
+      var l = q === 'en' || q === 'fr' ? q : (/^fr\b/i.test(navigator.language || '') ? 'fr' : 'en');
+      document.documentElement.lang = l;
+      document.querySelectorAll('[data-lang]').forEach(function (e) { e.hidden = e.getAttribute('data-lang') !== l; });
+      if(l==='en')document.title='Delete my RedSignal account';
+    })();
+  </script>
 </body>
 </html>

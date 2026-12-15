@@ -15,6 +15,7 @@
 
 const { DynamoDBClient }                                             = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand, GetCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
+const { t, userLanguage } = require('./i18n');
 const { sendExpoPush }                                               = require('./expo-push');
 const { isPremium, logSkipNonPremium } = require('./premium');
 const { messagesFor, handleTickets, hasPushToken } = require('./push-tokens');
@@ -91,14 +92,21 @@ exports.handler = async () => {
     const critique = signaux.find(s => s.signal === 'critique');
     if (!critique) continue; // no critique signal today => nothing to send
 
+    // 1.6.0 : la question vient de l'IA, dans la langue du calcul des
+    // priorités (`langue`, absent = fr). Si l'utilisateur a changé de langue
+    // depuis, on affiche le texte de la tâche (écrit par lui) plutôt qu'une
+    // question dans l'autre langue.
+    const lang     = userLanguage(user);
+    const question = (sigRes.Item?.langue || 'fr') === lang ? critique.question : null;
+
     messages.push(...messagesFor(user, {
-      title: 'Signal critique du jour',
-      body:  critique.question || critique.content,
+      title: t(lang, 'push.reminder.title'),
+      body:  question || critique.content,
       data:  {
         screen:           'signal-checkin',
         taskId:           critique.taskId,
         content:          critique.content,
-        question:         critique.question || critique.content,
+        question:         question || critique.content,
         profilLie:        critique.profilLie,
         nonNegociableLie: critique.nonNegociableLie,
       },

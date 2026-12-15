@@ -66,46 +66,56 @@
     .hint { font-size: 13px; color: #777; }
   </style>
 </head>
-<body>
+<body data-title-en="Open in RedSignal">
   <div class="card">
     <div class="emoji">📲</div>
-    <h1 id="title">Ouvre ce lien dans l'app</h1>
-    <p id="message">
+    <h1 id="title" data-en="Open this link in the app">Ouvre ce lien dans l'app</h1>
+    <p id="message" data-en="This in-app browser can't open RedSignal directly. Use the button below, or open this link from the native Mail app or Safari instead of your mail app's built-in browser.">
       Ce navigateur intégré ne peut pas ouvrir RedSignal directement.
       Utilise le bouton ci-dessous, ou ouvre ce lien depuis l'app Mail
       native ou Safari plutôt que depuis le navigateur intégré de ton
       application mail.
     </p>
 
-    <a id="openAppBtn" class="btn" href="#">Ouvrir dans l'app</a>
+    <a id="openAppBtn" class="btn" href="#" data-en="Open in the app">Ouvrir dans l'app</a>
 
-    <p class="hint">Si le bouton ne fonctionne pas, copie ce lien et ouvre-le dans Safari :</p>
+    <p class="hint" data-en="If the button doesn't work, copy this link and open it in Safari:">Si le bouton ne fonctionne pas, copie ce lien et ouvre-le dans Safari :</p>
     <div class="link-box" id="webLink"></div>
-    <button class="copy-btn" id="copyBtn" onclick="copyLink()">Copier le lien</button>
+    <button class="copy-btn" id="copyBtn" onclick="copyLink()" data-en="Copy link">Copier le lien</button>
   </div>
 
   <script>
+    // Langue de la page (1.6.0) : ?lang=en pour les comptes en anglais, français sinon.
+    const LANG = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'fr';
+    if (LANG === 'en') {
+      document.documentElement.lang = 'en';
+      document.querySelectorAll('[data-en]').forEach(e => { e.textContent = e.getAttribute('data-en'); });
+      if (document.body.dataset.titleEn) document.title = document.body.dataset.titleEn;
+    }
+    const T = LANG === 'en'
+      ? { invalid: 'Invalid link', incomplete: 'This link is incomplete — request a new sign-in link from the app.', copy: 'Copy link', copied: 'Copied!' }
+      : { invalid: 'Lien invalide', incomplete: 'Ce lien est incomplet — demande un nouveau lien de connexion depuis l\'app.', copy: 'Copier le lien', copied: 'Copié !' };
     const params = new URLSearchParams(window.location.search);
     const token = params.get('token');
-    const webLink = window.location.origin + '/verify?token=' + encodeURIComponent(token || '');
+    const webLink = window.location.origin + '/verify?token=' + encodeURIComponent(token || '') + (LANG === 'en' ? '&lang=en' : '');
 
     document.getElementById('webLink').textContent = webLink;
 
     if (token) {
       document.getElementById('openAppBtn').href = 'pilotage://verify?token=' + encodeURIComponent(token);
     } else {
-      document.getElementById('title').textContent = 'Lien invalide';
-      document.getElementById('message').textContent = 'Ce lien est incomplet — demande un nouveau lien de connexion depuis l\'app.';
+      document.getElementById('title').textContent = T.invalid;
+      document.getElementById('message').textContent = T.incomplete;
       document.getElementById('openAppBtn').style.display = 'none';
     }
 
     function copyLink() {
       navigator.clipboard.writeText(webLink).then(() => {
         const btn = document.getElementById('copyBtn');
-        btn.textContent = 'Copié !';
+        btn.textContent = T.copied;
         btn.classList.add('copied');
         setTimeout(() => {
-          btn.textContent = 'Copier le lien';
+          btn.textContent = T.copy;
           btn.classList.remove('copied');
         }, 2000);
       });

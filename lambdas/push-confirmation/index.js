@@ -31,6 +31,7 @@ const { sendExpoPush }                                                = require(
 const { isPremium, logSkipNonPremium } = require('./premium');
 const { envoyerSMS }                                                  = require('./sms-sender-handler');
 const { messagesFor, handleTickets, tokensOf }                        = require('./push-tokens');
+const i18n                                                            = require('./i18n');
 
 const REGION              = process.env.DYNAMODB_REGION    || 'us-east-1';
 const TABLE_USERS         = process.env.TABLE_USERS        || 'discipline_users';
@@ -39,14 +40,20 @@ const TABLE_CONFIRM_TOKENS = process.env.TABLE_CONFIRM_TOKENS || 'discipline_con
 const CONFIRM_BASE_URL    = process.env.CONFIRM_BASE_URL   || 'https://pilotage.akambi.com/confirm';
 const RITUEL_URL          = process.env.RITUEL_URL         || 'https://pilotage.akambi.com/rituel';
 
-const RITUEL_TITLE    = 'Ton rituel de fin de journée';
-const RITUEL_BODY     = '2 minutes pour faire le bilan et vider ta tête.';
-const RITUEL_SMS      = `${RITUEL_TITLE} : ${RITUEL_BODY.charAt(0).toLowerCase()}${RITUEL_BODY.slice(1)} ${RITUEL_URL}?src=sms`;
-// 1.5.0 — jour de revue (discipline_users.jourRevue, dimanche par défaut) :
-// même notification, texte de la revue de la semaine.
-const REVUE_TITLE = 'Ta revue de la semaine';
-const REVUE_BODY  = '2 minutes pour faire le point sur ce qui compte.';
-const REVUE_SMS   = `${REVUE_TITLE} : ${REVUE_BODY.charAt(0).toLowerCase()}${REVUE_BODY.slice(1)} ${RITUEL_URL}?src=sms`;
+// Textes du rituel (et, le jour de revue — discipline_users.jourRevue,
+// dimanche par défaut — de la revue de la semaine) dans la langue de
+// l'utilisateur (1.6.0, voir i18n.js).
+function rituelUrl(lang) {
+  return `${RITUEL_URL}?src=sms${lang === 'en' ? '&lang=en' : ''}`;
+}
+function rituelTexts(lang, revue) {
+  const k = revue ? 'review' : 'ritual';
+  return {
+    title: i18n.t(lang, `push.${k}.title`),
+    body:  i18n.t(lang, `push.${k}.body`),
+    sms:   i18n.t(lang, `sms.${k}`, { url: rituelUrl(lang) }),
+  };
+}
 const RITUEL_JOURNAL_JOURS = 14;
 
 function isJourRevue(user, localDate) {
@@ -189,9 +196,10 @@ async function handleScheduled() {
 // Rituel (1.3+) : envoyé même sans priorité du jour (le rituel sert aussi à
 // capturer et à préparer demain). Renvoie le canal utilisé, ou null.
 async function sendRituel(user, pushMessages, revue = false) {
+  const texts = rituelTexts(i18n.userLanguage(user), revue);
   if (user.phoneNumber) {
     try {
-      await envoyerSMS(user.phoneNumber, revue ? REVUE_SMS : RITUEL_SMS);
+      await envoyerSMS(user.phoneNumber, texts.sms);
       return 'sms';
     } catch (e) {
       console.error(`Erreur envoi SMS rituel pour ${user.userId}:`, e);
@@ -199,8 +207,8 @@ async function sendRituel(user, pushMessages, revue = false) {
     }
   }
   const msgs = messagesFor(user, {
-    title: revue ? REVUE_TITLE : RITUEL_TITLE,
-    body:  revue ? REVUE_BODY : RITUEL_BODY,
+    title: texts.title,
+    body:  texts.body,
     data:  { screen: 'rituel', source: 'notification' },
   });
   if (msgs.length === 0) return null;
@@ -210,6 +218,7 @@ async function sendRituel(user, pushMessages, revue = false) {
 
 // Ancienne confirmation (apps < 1.3), inchangée hormis le multi-appareils.
 async function sendConfirmation(user, localDate, pushMessages) {
+  const lang = i18n.userLanguage(user);
   const sigRes = await ddb.send(new GetCommand({
     TableName: TABLE_SIGNAUX,
     Key: { userId: user.userId, date: localDate },
@@ -226,7 +235,7 @@ async function sendConfirmation(user, localDate, pushMessages) {
 
   if (user.phoneNumber) {
     const url = `${CONFIRM_BASE_URL}?token=${token}`;
-    const message = `As-tu complété tes 3 priorités aujourd'hui ? Confirme ici : ${url}`;
+    const message = i18n.t(lang, 'sms.confirm', { url });
     try {
       await envoyerSMS(user.phoneNumber, message);
       return 'sms';
@@ -236,8 +245,8 @@ async function sendConfirmation(user, localDate, pushMessages) {
     }
   }
   const msgs = messagesFor(user, {
-    title: 'As-tu fait tes 3 priorités ?',
-    body:  'Confirme ta journée en un tap.',
+    title: i18n.t(lang, 'push.confirm.title'),
+    body:  i18n.t(lang, 'push.confirm.body'),
     data:  { screen: 'confirmation', token },
   });
   if (msgs.length === 0) return null;
@@ -251,13 +260,13 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function renderPage({ title, body }) {
+function renderPage({ title, body, lang = 'fr' }) {
   return `<!DOCTYPE html>
-<html lang="fr">
+<html lang="${lang === 'en' ? 'en' : 'fr'}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RedSignal — Confirmation</title>
+<title>${i18n.t(lang, 'confirm.pageTitle')}</title>
 <style>
   body { background:#1a1a2e; color:#fff; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; margin:0; padding:24px; }
   .card { background:#16213e; border:1px solid #2d2d4e; border-radius:16px; padding:20px; margin-bottom:14px; }
@@ -278,17 +287,22 @@ ${body}
 </html>`;
 }
 
-async function handleConfirmGet(token) {
+// Sans token valide, la langue vient de ?lang= (sinon français).
+async function handleConfirmGet(token, qsLang = null) {
+  let lang = i18n.normalizeLanguage(qsLang) || 'fr';
+  const page = (title, body) => renderPage({ title, body, lang });
   if (!token) {
-    return respondHtml(400, renderPage({ title: 'Lien invalide', body: '<p class="message">Aucun token fourni.</p>' }));
+    return respondHtml(400, page(i18n.t(lang, 'confirm.invalidTitle'), `<p class="message">${i18n.t(lang, 'confirm.invalidBody')}</p>`));
   }
 
   const tokenRes = await ddb.send(new GetCommand({ TableName: TABLE_CONFIRM_TOKENS, Key: { token } }));
   if (!tokenRes.Item) {
-    return respondHtml(404, renderPage({ title: 'Lien expiré', body: '<p class="message">Ce lien de confirmation a expiré ou a déjà été utilisé.</p>' }));
+    return respondHtml(404, page(i18n.t(lang, 'confirm.expiredTitle'), `<p class="message">${i18n.t(lang, 'confirm.expiredBody')}</p>`));
   }
 
   const { userId, date } = tokenRes.Item;
+  const userRes = await ddb.send(new GetCommand({ TableName: TABLE_USERS, Key: { userId } }));
+  lang = i18n.userLanguage(userRes.Item);
   const sigRes = await ddb.send(new GetCommand({ TableName: TABLE_SIGNAUX, Key: { userId, date } }));
   const signaux = sigRes.Item?.signaux || [];
 
@@ -302,8 +316,8 @@ async function handleConfirmGet(token) {
   const body = `
     ${cards}
     <div class="actions">
-      <button class="btn-not-yet" onclick="submitConfirm(false)">Pas encore</button>
-      <button class="btn-done" onclick="submitConfirm(true)">J'ai terminé</button>
+      <button class="btn-not-yet" onclick="submitConfirm(false)">${i18n.t(lang, 'confirm.notYet')}</button>
+      <button class="btn-done" onclick="submitConfirm(true)">${i18n.t(lang, 'confirm.done')}</button>
     </div>
     <div id="result"></div>
     <script>
@@ -318,16 +332,16 @@ async function handleConfirmGet(token) {
           if (!res.ok) throw new Error('Erreur');
           document.querySelector('.actions').style.display = 'none';
           document.getElementById('result').innerHTML =
-            '<p class="message">' + (complete ? 'Bravo, à demain 🙌' : 'Note prise, à demain 💪') + '</p>';
+            '<p class="message">' + (complete ? ${JSON.stringify(i18n.t(lang, 'confirm.thanksDone'))} : ${JSON.stringify(i18n.t(lang, 'confirm.thanksNotYet'))}) + '</p>';
         } catch (e) {
-          document.getElementById('result').innerHTML = '<p class="message">Erreur réseau — réessaie.</p>';
+          document.getElementById('result').innerHTML = '<p class="message">' + ${JSON.stringify(i18n.t(lang, 'confirm.networkError'))} + '</p>';
           document.querySelectorAll('button').forEach(b => b.disabled = false);
         }
       }
     </script>
   `;
 
-  return respondHtml(200, renderPage({ title: 'As-tu fait tes 3 priorités ?', body }));
+  return respondHtml(200, page(i18n.t(lang, 'confirm.question'), body));
 }
 
 async function handleConfirmPost(event) {
@@ -384,7 +398,7 @@ exports.handler = async (event = {}) => {
   const qs   = event.queryStringParameters || {};
 
   if (method === 'GET' && path.endsWith('/confirm')) {
-    return handleConfirmGet(qs.token);
+    return handleConfirmGet(qs.token, qs.lang);
   }
   if (method === 'POST' && path.endsWith('/confirm')) {
     return handleConfirmPost(event);

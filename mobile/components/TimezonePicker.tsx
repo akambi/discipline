@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Modal, View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { searchTimezones, engineTimezones, timezoneLabel, getDeviceTimezone, type TimezoneSource } from '../lib/timezone';
+import { useTranslation } from 'react-i18next';
+import type { Language } from '../i18n';
 
 interface Props {
   visible:  boolean;
@@ -15,24 +17,26 @@ interface Props {
 /** Choix manuel du fuseau (Réglages), avec retour à la détection automatique. */
 export default function TimezonePicker({ visible, current, source, onPick, onAuto, onClose }: Props) {
   const [query, setQuery] = useState('');
+  const { t, i18n } = useTranslation();
+  const lang    = i18n.language as Language;
   const extra   = useMemo(() => engineTimezones(), []);
-  const options = useMemo(() => searchTimezones(query, extra), [query, extra]);
+  const options = useMemo(() => searchTimezones(query, extra, lang), [query, extra, lang]);
   const device  = getDeviceTimezone();
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.title}>Fuseau horaire</Text>
+          <Text style={styles.title}>{t('timezone.title')}</Text>
           <TouchableOpacity onPress={onClose} accessibilityRole="button">
-            <Text style={styles.close}>Fermer</Text>
+            <Text style={styles.close}>{t('common.close')}</Text>
           </TouchableOpacity>
         </View>
 
         {source === 'manual' && device && (
           <TouchableOpacity style={styles.autoBtn} onPress={onAuto} accessibilityRole="button">
-            <Text style={styles.autoText}>Revenir à la détection automatique</Text>
-            <Text style={styles.autoHint}>Fuseau de ton téléphone : {timezoneLabel(device)}</Text>
+            <Text style={styles.autoText}>{t('timezone.backToAuto')}</Text>
+            <Text style={styles.autoHint}>{t('timezone.deviceTz', { tz: timezoneLabel(device, lang) })}</Text>
           </TouchableOpacity>
         )}
 
@@ -40,18 +44,18 @@ export default function TimezonePicker({ visible, current, source, onPick, onAut
           style={styles.search}
           value={query}
           onChangeText={setQuery}
-          placeholder="Rechercher une ville ou un fuseau"
+          placeholder={t('timezone.search')}
           placeholderTextColor="#666"
           autoCorrect={false}
           autoCapitalize="none"
         />
-        {!query && <Text style={styles.sectionLabel}>Fuseaux courants</Text>}
+        {!query && <Text style={styles.sectionLabel}>{t('timezone.common')}</Text>}
 
         <FlatList
           data={options}
           keyExtractor={o => o.tz}
           keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={<Text style={styles.empty}>Aucun fuseau trouvé.</Text>}
+          ListEmptyComponent={<Text style={styles.empty}>{t('timezone.empty')}</Text>}
           renderItem={({ item }) => (
             <TouchableOpacity style={styles.item} onPress={() => onPick(item.tz)} accessibilityRole="button">
               <View style={{ flex: 1 }}>

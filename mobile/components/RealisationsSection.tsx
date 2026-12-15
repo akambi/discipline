@@ -8,7 +8,8 @@ import {
 } from '../lib/api';
 import { usePremium } from '../lib/premium';
 import { displayNameOf, useProfilNames } from '../lib/profils';
-import { formatDeadline, JOURS } from '../lib/labels';
+import { formatDeadline, jours } from '../lib/labels';
+import { useTranslation } from 'react-i18next';
 import { useSpeechInput } from '../lib/useSpeechInput';
 import DeadlinePicker from './DeadlinePicker';
 
@@ -18,11 +19,13 @@ import DeadlinePicker from './DeadlinePicker';
 
 const MAX_ACTIVES = 2;
 type Field = 'title' | 'why' | 'mainObstacle' | 'lever';
-const FIELD_LABELS: Record<Field, string> = { title: 'Réalisation', why: 'Pourquoi', mainObstacle: 'Obstacle principal', lever: 'Levier' };
 
 export default function RealisationsSection() {
   const { isPremium, openPaywall } = usePremium();
   const { refreshProfilNames } = useProfilNames();
+  const { t } = useTranslation();
+  const fieldLabel = (f: Field) => t(`goals.fields.${f}`);
+  const JOURS = jours();
   const [profils,     setProfils]     = useState<Profil[]>([]);
   const [busy,        setBusy]        = useState<string | null>(null);
   const [showDone,    setShowDone]    = useState(false);
@@ -56,7 +59,7 @@ export default function RealisationsSection() {
 
   function add() {
     if (actives.length >= MAX_ACTIVES) {
-      Alert.alert('2 réalisations actives', 'Mets-en une en pause ou marque-la comme accomplie pour en ajouter une.');
+      Alert.alert(t('goals.maxTitle'), t('goals.maxBody'));
       return;
     }
     // Seul le premier entretien (aucune réalisation) est accessible sans Premium.
@@ -83,7 +86,7 @@ export default function RealisationsSection() {
 
   async function saveEdit() {
     if (!editing) return;
-    if (!form.title.trim()) { Alert.alert('Réalisation', 'Le titre ne peut pas être vide.'); return; }
+    if (!form.title.trim()) { Alert.alert(t('goals.goal'), t('goals.emptyTitle')); return; }
     setSaving(true);
     try {
       const target = editing;
@@ -94,16 +97,16 @@ export default function RealisationsSection() {
       // §4 bis a : modification jugée vague → proposer 1 ou 2 relances (passable).
       if (clarity === 'vague') {
         Alert.alert(
-          'Précisons un peu',
-          'Précisons un peu pour que tes priorités soient utiles. 1 ou 2 questions ?',
+          t('constraint.vagueTitle'),
+          t('constraint.vagueBody'),
           [
-            { text: 'Passer', style: 'cancel' },
-            { text: 'Préciser', onPress: () => (isPremium ? openClarifier('verification', target.profilId) : openPaywall('locked_feature')) },
+            { text: t('common.skip'), style: 'cancel' },
+            { text: t('constraint.clarify'), onPress: () => (isPremium ? openClarifier('verification', target.profilId) : openPaywall('locked_feature')) },
           ],
         );
       }
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setSaving(false);
     }
@@ -117,7 +120,7 @@ export default function RealisationsSection() {
       refreshProfilNames();
       if (status === 'accomplie') router.push({ pathname: '/accomplie', params: { profilId: p.profilId } });
     } catch (e: any) {
-      Alert.alert('Impossible', e.message);
+      Alert.alert(t('goals.impossible'), e.message);
     } finally {
       setBusy(null);
     }
@@ -125,15 +128,15 @@ export default function RealisationsSection() {
 
   function confirmDelete(p: Profil) {
     Alert.alert(
-      'Supprimer cette réalisation ?',
-      `"${displayNameOf(p)}" sera supprimée définitivement. Les tâches déjà créées ne seront pas affectées.`,
+      t('goals.deleteTitle'),
+      t('goals.deleteBody', { goal: displayNameOf(p) }),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Supprimer', style: 'destructive', onPress: async () => {
+          text: t('common.delete'), style: 'destructive', onPress: async () => {
             setBusy(p.profilId);
             try { await deleteProfil(p.profilId); load(); refreshProfilNames(); }
-            catch (e: any) { Alert.alert('Erreur', e.message); }
+            catch (e: any) { Alert.alert(t('common.error'), e.message); }
             finally { setBusy(null); }
           },
         },
@@ -145,13 +148,13 @@ export default function RealisationsSection() {
     const status = profilStatus(p);
     const buttons: { text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }[] = [];
     if (status === 'active') {
-      buttons.push({ text: 'Mettre en pause', onPress: () => changeStatus(p, 'en_pause') });
-      buttons.push({ text: 'Marquer comme accomplie', onPress: () => changeStatus(p, 'accomplie') });
+      buttons.push({ text: t('goals.pause'), onPress: () => changeStatus(p, 'en_pause') });
+      buttons.push({ text: t('goals.markDone'), onPress: () => changeStatus(p, 'accomplie') });
     } else {
-      buttons.push({ text: 'Réactiver', onPress: () => changeStatus(p, 'active') });
+      buttons.push({ text: t('goals.reactivate'), onPress: () => changeStatus(p, 'active') });
     }
-    buttons.push({ text: 'Supprimer', style: 'destructive', onPress: () => confirmDelete(p) });
-    buttons.push({ text: 'Annuler', style: 'cancel' });
+    buttons.push({ text: t('common.delete'), style: 'destructive', onPress: () => confirmDelete(p) });
+    buttons.push({ text: t('common.cancel'), style: 'cancel' });
     Alert.alert(displayNameOf(p), undefined, buttons);
   }
 
@@ -159,7 +162,7 @@ export default function RealisationsSection() {
     setPickJour(false);
     const prev = jourRevue;
     setJourRevue(j);
-    updateMe({ jourRevue: j }).catch((e: any) => { setJourRevue(prev); Alert.alert('Erreur', e.message); });
+    updateMe({ jourRevue: j }).catch((e: any) => { setJourRevue(prev); Alert.alert(t('common.error'), e.message); });
   }
 
   function card(p: Profil) {
@@ -172,19 +175,19 @@ export default function RealisationsSection() {
           {busy === p.profilId
             ? <ActivityIndicator color="#6c63ff" size="small" />
             : (
-              <TouchableOpacity onPress={() => more(p)} hitSlop={10} accessibilityLabel={`Actions pour ${displayNameOf(p)}`}>
+              <TouchableOpacity onPress={() => more(p)} hitSlop={10} accessibilityLabel={t('goals.actionsFor', { goal: displayNameOf(p) })}>
                 <Text style={styles.more}>⋯</Text>
               </TouchableOpacity>
             )}
         </View>
-        {p.deadline && <Text style={styles.meta}>Échéance : {formatDeadline(p.deadline)}</Text>}
-        {obstacle ? <Text style={styles.meta}>Obstacle : {obstacle}</Text> : <Text style={styles.meta}>Aucun obstacle renseigné</Text>}
-        {p.lever && <Text style={styles.meta}>Levier : {p.lever}</Text>}
+        {p.deadline && <Text style={styles.meta}>{t('goals.deadline', { date: formatDeadline(p.deadline) })}</Text>}
+        {obstacle ? <Text style={styles.meta}>{t('goals.obstacle', { obstacle })}</Text> : <Text style={styles.meta}>{t('goals.noObstacle')}</Text>}
+        {p.lever && <Text style={styles.meta}>{t('goals.lever', { lever: p.lever })}</Text>}
         {status === 'active' && (
           <View style={styles.actions}>
-            <TouchableOpacity onPress={() => openEdit(p)}><Text style={styles.action}>Modifier</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => openEdit(p)}><Text style={styles.action}>{t('common.edit')}</Text></TouchableOpacity>
             {p.clarity === 'vague' && (
-              <TouchableOpacity onPress={() => preciser(p)}><Text style={[styles.action, styles.actionStrong]}>Préciser cette réalisation</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => preciser(p)}><Text style={[styles.action, styles.actionStrong]}>{t('goals.clarify')}</Text></TouchableOpacity>
             )}
           </View>
         )}
@@ -194,28 +197,28 @@ export default function RealisationsSection() {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Réalisations</Text>
-      {profils.length === 0 && <Text style={styles.hint}>Aucune réalisation pour l'instant.</Text>}
+      <Text style={styles.sectionTitle}>{t('goals.section')}</Text>
+      {profils.length === 0 && <Text style={styles.hint}>{t('goals.none')}</Text>}
       {actives.map(card)}
 
       {actives.length < MAX_ACTIVES ? (
         <TouchableOpacity style={styles.addBtn} onPress={add}>
-          <Text style={styles.addText}>+ Ajouter une réalisation</Text>
+          <Text style={styles.addText}>{t('goals.add')}</Text>
         </TouchableOpacity>
       ) : (
-        <Text style={styles.hint}>2 réalisations actives au maximum : mets-en une en pause pour en ajouter une.</Text>
+        <Text style={styles.hint}>{t('goals.maxHint')}</Text>
       )}
 
       {pausees.length > 0 && (
         <>
-          <Text style={styles.groupLabel}>En pause</Text>
+          <Text style={styles.groupLabel}>{t('goals.paused')}</Text>
           {pausees.map(card)}
         </>
       )}
       {accompl.length > 0 && (
         <>
           <TouchableOpacity onPress={() => setShowDone(v => !v)}>
-            <Text style={styles.groupLabel}>Accomplies ({accompl.length}) {showDone ? '▾' : '▸'}</Text>
+            <Text style={styles.groupLabel}>{t('goals.done', { count: accompl.length })} {showDone ? '▾' : '▸'}</Text>
           </TouchableOpacity>
           {showDone && accompl.map(card)}
         </>
@@ -223,8 +226,8 @@ export default function RealisationsSection() {
 
       <TouchableOpacity style={styles.row} onPress={() => setPickJour(true)}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.label}>Revue de la semaine</Text>
-          <Text style={styles.hint2}>Ce jour-là, le rituel du soir fait le point sur tes réalisations.</Text>
+          <Text style={styles.label}>{t('goals.weeklyReview')}</Text>
+          <Text style={styles.hint2}>{t('goals.weeklyHint')}</Text>
         </View>
         <Text style={styles.value}>{JOURS[jourRevue]} ›</Text>
       </TouchableOpacity>
@@ -232,7 +235,7 @@ export default function RealisationsSection() {
       <Modal visible={pickJour} transparent animationType="fade" onRequestClose={() => setPickJour(false)}>
         <View style={styles.overlay}>
           <View style={styles.modal}>
-            <Text style={styles.modalTitle}>Jour de la revue</Text>
+            <Text style={styles.modalTitle}>{t('goals.reviewDay')}</Text>
             {JOURS.map((j, i) => (
               <TouchableOpacity key={j} style={styles.dayRow} onPress={() => saveJour(i)}>
                 <Text style={[styles.dayText, i === jourRevue && styles.daySelected]}>{j}{i === jourRevue ? '  ✓' : ''}</Text>
@@ -245,11 +248,11 @@ export default function RealisationsSection() {
       <Modal visible={!!editing} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
         <View style={styles.overlay}>
           <View style={[styles.modal, { maxHeight: '90%' }]}>
-            <Text style={styles.modalTitle}>Modifier la réalisation</Text>
+            <Text style={styles.modalTitle}>{t('goals.editTitle')}</Text>
             <ScrollView keyboardShouldPersistTaps="handled">
               {(['title', 'why', 'mainObstacle', 'lever'] as Field[]).map(f => (
                 <View key={f} style={{ marginBottom: 10 }}>
-                  <Text style={styles.fieldLabel}>{FIELD_LABELS[f]}</Text>
+                  <Text style={styles.fieldLabel}>{fieldLabel(f)}</Text>
                   <View style={styles.fieldRow}>
                     <TextInput
                       ref={el => { fieldRefs.current[f] = el; }}
@@ -258,13 +261,13 @@ export default function RealisationsSection() {
                       onChangeText={v => setForm(s => ({ ...s, [f]: v }))}
                       editable={!listening}
                       multiline={f !== 'title'}
-                      placeholder={f === 'why' ? 'Pourquoi c\'est important pour toi ?' : FIELD_LABELS[f]}
+                      placeholder={f === 'why' ? t('goals.whyPlaceholder') : fieldLabel(f)}
                       placeholderTextColor="#666"
                     />
                     <TouchableOpacity
                       style={[styles.mic, listening && dictField === f && styles.micOn]}
                       onPress={() => { if (listening) { stop(); return; } setDictField(f); start(); }}
-                      accessibilityLabel={`Dicter : ${FIELD_LABELS[f]}`}
+                      accessibilityLabel={t('goals.dictate', { field: fieldLabel(f) })}
                     >
                       <Text>{listening && dictField === f ? '⏹' : '🎙'}</Text>
                     </TouchableOpacity>
@@ -274,9 +277,9 @@ export default function RealisationsSection() {
               <DeadlinePicker value={form.deadline} onChange={deadline => setForm(s => ({ ...s, deadline }))} />
             </ScrollView>
             <View style={styles.modalActions}>
-              <TouchableOpacity onPress={() => setEditing(null)} disabled={saving}><Text style={styles.cancel}>Annuler</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => setEditing(null)} disabled={saving}><Text style={styles.cancel}>{t('common.cancel')}</Text></TouchableOpacity>
               <TouchableOpacity style={styles.confirm} onPress={saveEdit} disabled={saving}>
-                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmText}>Enregistrer</Text>}
+                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmText}>{t('common.save')}</Text>}
               </TouchableOpacity>
             </View>
           </View>

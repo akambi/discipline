@@ -13,6 +13,24 @@ function taskForPrompt(t) {
   return out;
 }
 
+// Règles du champ "question" (lu tel quel dans la notification de midi).
+// 1.6.0 : en anglais pour un utilisateur anglophone ; texte français inchangé.
+function questionRules(langue) {
+  if (langue === 'en') {
+    return `Règles pour le champ "question" (en anglais) :
+- Courte, directe, en anglais
+- Formulation Oui/Non (commence par "Did you" ou "Have you")
+- Nomme la tâche concrètement (jamais "your critical task")
+- Exemple : si content est "Send the Allaux invoice before 10am tomorrow", question est "Did you send the Allaux invoice?"
+- Le champ "raison" est aussi rédigé en anglais.`;
+  }
+  return `Règles pour le champ "question" :
+- Courte, directe, en français
+- Formulation Oui/Non (commence par "As-tu" ou "Est-ce que tu as")
+- Nomme la tâche concrètement (jamais "ta tâche critique")
+- Exemple : si content est "Envoyer la facture Allaux avant demain 10h", question est "As-tu envoyé la facture Allaux ?"`;
+}
+
 // 1.5.0 : réalisations transmises par goalForPrompt (titre concret, échéance,
 // obstacle principal, levier) ; les tâches qui agissent sur l'obstacle ou le
 // levier de la réalisation dominante passent en premier. Modèle inchangé.
@@ -57,11 +75,7 @@ Réponds UNIQUEMENT en JSON (tableau de 3 éléments) :
 
 Règles pour le champ "raison" : une phrase courte qui nomme l'obstacle ou le levier visé quand la tâche agit dessus. Si la tâche porte sur un dispositif public (ex. CELIAPP, RAP, une aide), ne donne ni montant, ni plafond, ni avantage fiscal : dis seulement en quoi elle sert le levier, sans conseil financier personnalisé.
 
-Règles pour le champ "question" :
-- Courte, directe, en français
-- Formulation Oui/Non (commence par "As-tu" ou "Est-ce que tu as")
-- Nomme la tâche concrètement (jamais "ta tâche critique")
-- Exemple : si content est "Envoyer la facture Allaux avant demain 10h", question est "As-tu envoyé la facture Allaux ?"${contexteBlock(contexte)}
+${questionRules(contexte?.langue)}${contexteBlock(contexte)}
 
 Tâches actives : ${JSON.stringify(tasksActives.map(taskForPrompt))}`;
 
@@ -79,4 +93,4 @@ Tâches actives : ${JSON.stringify(tasksActives.map(taskForPrompt))}`;
   return signaux.slice(0, 3);
 }
 
-module.exports = { computeSignaux, taskForPrompt };
+module.exports = { computeSignaux, taskForPrompt, questionRules };

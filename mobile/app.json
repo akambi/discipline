@@ -2,7 +2,7 @@
   "expo": {
     "name": "RedSignal",
     "slug": "discipline",
-    "version": "1.5.1",
+    "version": "1.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "pilotage",
@@ -22,7 +22,8 @@
         "NSSpeechRecognitionUsageDescription": "RedSignal transcrit ta voix en texte pour créer tes tâches.",
         "NSMicrophoneUsageDescription": "RedSignal utilise le micro pour que tu puisses dicter tes tâches.",
         "NSPhotoLibraryUsageDescription": "RedSignal n'accède pas à ta photothèque. Cette autorisation n'est jamais demandée par l'app.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true
       }
     },
     "android": {
@@ -91,7 +92,17 @@
           }
         }
       ],
-      "./plugins/withOptionalPortrait"
+      "./plugins/withOptionalPortrait",
+      [
+        "expo-localization",
+        {
+          "supportsRTL": false,
+          "supportedLocales": [
+            "fr",
+            "en"
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
@@ -104,6 +115,16 @@
         "projectId": "31744ea9-5504-498d-9882-cc71cfb99d6a"
       }
     },
-    "owner": "reussir-a-letranger"
+    "owner": "reussir-a-letranger",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/31744ea9-5504-498d-9882-cc71cfb99d6a"
+    },
+    "locales": {
+      "fr": "./locales/fr.json",
+      "en": "./locales/en.json"
+    }
   }
 }

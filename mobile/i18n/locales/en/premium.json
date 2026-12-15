@@ -1,0 +1,18 @@
+{
+  "gate": {
+    "capture": {
+      "title": "Capture is part of Premium",
+      "text": "Dictate or type your tasks: RedSignal sorts them and links them to your goals."
+    },
+    "priorities": {
+      "title": "Your daily top 3 is part of Premium",
+      "text": "Every evening, RedSignal picks the 3 tasks that really move your goals forward."
+    },
+    "rituel": {
+      "title": "The evening check-in is part of Premium",
+      "text": "Two minutes every evening: review your day, clear your head, and get your top 3 for tomorrow."
+    },
+    "discover": "Discover Premium",
+    "hint": "Your tasks and settings are still available in the other tabs."
+  }
+}

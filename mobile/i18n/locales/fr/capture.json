@@ -1,0 +1,17 @@
+{
+  "saveFailed": "Impossible de sauvegarder la tâche",
+  "confirmTitle": "Confirmer la tâche",
+  "saved": "✅ Tâche sauvegardée",
+  "another": "Capturer une autre tâche",
+  "editPlaceholder": "Modifie le texte si nécessaire…",
+  "restart": "Recommencer",
+  "send": "Envoyer",
+  "title": "Capturer une tâche",
+  "subtitle": "Appuie sur le micro et dicte ta tâche",
+  "listening": "Écoute en cours…",
+  "speakNow": "Parle maintenant…",
+  "orType": "Ou tape ta tâche directement :",
+  "typePlaceholder": "Taper une tâche manuellement…",
+  "continue": "Continuer →",
+  "ritual": "🌙  Rituel de fin de journée"
+}

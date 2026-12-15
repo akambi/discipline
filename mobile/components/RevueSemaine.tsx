@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert 
 import { router } from 'expo-router';
 import { logEvent, postRevue, Revue, RevueAnswer, setProfilStatus } from '../lib/api';
 import { useSpeechInput } from '../lib/useSpeechInput';
+import { useTranslation } from 'react-i18next';
 
 // Revue de la semaine (1.5.0, spec §4 bis b) : remplace le bilan du rituel le
 // jour de revue. Pour chaque réalisation active : ce qui a avancé, est-ce
@@ -17,6 +18,7 @@ export default function RevueSemaine({ revue, onDone, onSkip }: { revue: Revue; 
   const [note,     setNote]     = useState('');
   const answers   = useRef<Record<string, RevueAnswer>>({});
   const startedAt = useRef(Date.now());
+  const { t } = useTranslation();
 
   const r = revue.realisations[index];
   const noteRef = useRef<TextInput>(null);
@@ -67,31 +69,31 @@ export default function RevueSemaine({ revue, onDone, onSkip }: { revue: Revue; 
       answer({ toujoursPriorite: false });
       nextRealisation();
     } catch (e: any) {
-      Alert.alert('Erreur', e.message ?? 'Mise en pause impossible');
+      Alert.alert(t('common.error'), e.message ?? t('review.pauseFailed'));
     }
   }
 
   return (
     <>
-      <Text style={styles.kicker}>Revue de la semaine{revue.realisations.length > 1 ? ` · ${index + 1}/${revue.realisations.length}` : ''}</Text>
+      <Text style={styles.kicker}>{t('review.kicker')}{revue.realisations.length > 1 ? ` · ${index + 1}/${revue.realisations.length}` : ''}</Text>
       <Text style={styles.goal} numberOfLines={2}>{r.title}</Text>
 
       {question === 1 && (
         <>
-          <Text style={styles.title}>Qu'est-ce qui a avancé cette semaine ?</Text>
+          <Text style={styles.title}>{t('review.progressTitle')}</Text>
           <ScrollView style={styles.flex} contentContainerStyle={{ paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
             {r.tachesTerminees.length > 0 ? (
-              r.tachesTerminees.map(t => (
-                <View key={t.taskId} style={styles.doneRow}>
+              r.tachesTerminees.map(task => (
+                <View key={task.taskId} style={styles.doneRow}>
                   <Text style={styles.doneIcon}>✓</Text>
-                  <Text style={styles.doneText}>{t.content}</Text>
+                  <Text style={styles.doneText}>{task.content}</Text>
                 </View>
               ))
             ) : (
-              <Text style={styles.empty}>Aucune tâche terminée cette semaine — ce n'est pas grave, c'est le moment d'ajuster.</Text>
+              <Text style={styles.empty}>{t('review.noneDone')}</Text>
             )}
             <View style={styles.noteRow}>
-              <TouchableOpacity style={[styles.mic, listening && styles.micOn]} onPress={listening ? stop : start} accessibilityLabel="Dicter un progrès">
+              <TouchableOpacity style={[styles.mic, listening && styles.micOn]} onPress={listening ? stop : start} accessibilityLabel={t('review.dictate')}>
                 <Text style={styles.micIcon}>{listening ? '⏹' : '🎙'}</Text>
               </TouchableOpacity>
               <TextInput
@@ -100,54 +102,54 @@ export default function RevueSemaine({ revue, onDone, onSkip }: { revue: Revue; 
                 value={listening ? transcript : note}
                 onChangeText={setNote}
                 editable={!listening}
-                placeholder="Un autre progrès ? (facultatif)"
+                placeholder={t('review.notePlaceholder')}
                 placeholderTextColor="#666"
                 multiline
               />
             </View>
           </ScrollView>
           <TouchableOpacity style={styles.btn} onPress={() => { if (note.trim()) answer({ note: note.trim() }); setQuestion(2); }}>
-            <Text style={styles.btnText}>Suivant</Text>
+            <Text style={styles.btnText}>{t('ritual.next')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => setQuestion(2)}><Text style={styles.skip}>Passer</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setQuestion(2)}><Text style={styles.skip}>{t('common.skip')}</Text></TouchableOpacity>
         </>
       )}
 
       {question === 2 && (
         <>
-          <Text style={styles.title}>Est-ce toujours ta priorité ?</Text>
+          <Text style={styles.title}>{t('review.stillPriority')}</Text>
           <View style={styles.flex}>
             <TouchableOpacity style={styles.choice} onPress={() => { answer({ toujoursPriorite: true }); afterQ2(); }}>
-              <Text style={styles.choiceText}>Oui</Text>
+              <Text style={styles.choiceText}>{t('common.yes')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.choice} onPress={() => { answer({ toujoursPriorite: true }); openClarifier('preciser'); nextRealisation(); }}>
-              <Text style={styles.choiceText}>La modifier</Text>
+              <Text style={styles.choiceText}>{t('review.modify')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.choice} onPress={pause}>
-              <Text style={styles.choiceText}>La mettre en pause</Text>
+              <Text style={styles.choiceText}>{t('review.pause')}</Text>
             </TouchableOpacity>
           </View>
-          <TouchableOpacity onPress={afterQ2}><Text style={styles.skip}>Passer</Text></TouchableOpacity>
+          <TouchableOpacity onPress={afterQ2}><Text style={styles.skip}>{t('common.skip')}</Text></TouchableOpacity>
         </>
       )}
 
       {question === 3 && (
         <>
-          <Text style={styles.title}>Ton obstacle principal est-il toujours :</Text>
-          <Text style={styles.obstacle}>« {r.mainObstacle} » ?</Text>
+          <Text style={styles.title}>{t('review.obstacleTitle')}</Text>
+          <Text style={styles.obstacle}>{t('review.obstacle', { obstacle: r.mainObstacle })}</Text>
           <View style={styles.flex}>
             <TouchableOpacity style={styles.choice} onPress={() => { answer({ obstacleConfirme: true }); nextRealisation(); }}>
-              <Text style={styles.choiceText}>Oui</Text>
+              <Text style={styles.choiceText}>{t('common.yes')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.choice} onPress={() => { answer({ obstacleConfirme: false }); openClarifier('obstacle'); nextRealisation(); }}>
-              <Text style={styles.choiceText}>Il a changé</Text>
+              <Text style={styles.choiceText}>{t('review.changed')}</Text>
             </TouchableOpacity>
           </View>
-          <TouchableOpacity onPress={nextRealisation}><Text style={styles.skip}>Passer</Text></TouchableOpacity>
+          <TouchableOpacity onPress={nextRealisation}><Text style={styles.skip}>{t('common.skip')}</Text></TouchableOpacity>
         </>
       )}
 
-      <TouchableOpacity onPress={onSkip}><Text style={styles.skipAll}>Passer la revue</Text></TouchableOpacity>
+      <TouchableOpacity onPress={onSkip}><Text style={styles.skipAll}>{t('review.skipAll')}</Text></TouchableOpacity>
     </>
   );
 }

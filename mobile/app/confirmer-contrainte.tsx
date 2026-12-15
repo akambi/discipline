@@ -8,6 +8,7 @@ import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchProfils, updateContrainte, generateSuggestionsForProfil, Profil } from '../lib/api';
 import { displayNameOf } from '../lib/profils';
+import { useTranslation } from 'react-i18next';
 
 type Mode = 'choix' | 'edition';
 
@@ -18,6 +19,7 @@ export default function ConfirmerContrainteScreen() {
   const [mode,      setMode]      = useState<Mode>('choix');
   const [texte,     setTexte]     = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const { t } = useTranslation();
 
   useFocusEffect(useCallback(() => {
     fetchProfils()
@@ -26,7 +28,7 @@ export default function ConfirmerContrainteScreen() {
         setProfil(p);
         setTexte(p?.contrainte ?? '');
       })
-      .catch((e: any) => Alert.alert('Erreur', e.message))
+      .catch((e: any) => Alert.alert(t('common.error'), e.message))
       .finally(() => setLoading(false));
   }, [profilId]));
 
@@ -46,7 +48,7 @@ export default function ConfirmerContrainteScreen() {
       await updateContrainte(profil.profilId, profil.contrainte ?? '');
       await finish();
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setSubmitting(false);
     }
@@ -60,13 +62,13 @@ export default function ConfirmerContrainteScreen() {
       await finish();
       // 1.5.0 (§4 bis a) : contrainte jugée vague → proposer 1 ou 2 relances (passable).
       if (res.clarity === 'vague') {
-        Alert.alert('Précisons un peu', 'Précisons un peu pour que tes priorités soient utiles. 1 ou 2 questions ?', [
-          { text: 'Passer', style: 'cancel' },
-          { text: 'Préciser', onPress: () => router.push({ pathname: '/clarifier', params: { mode: 'verification', profilId: profil.profilId, from: 'contrainte' } }) },
+        Alert.alert(t('constraint.vagueTitle'), t('constraint.vagueBody'), [
+          { text: t('common.skip'), style: 'cancel' },
+          { text: t('constraint.clarify'), onPress: () => router.push({ pathname: '/clarifier', params: { mode: 'verification', profilId: profil.profilId, from: 'contrainte' } }) },
         ]);
       }
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setSubmitting(false);
     }
@@ -75,7 +77,7 @@ export default function ConfirmerContrainteScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.header}>Ta situation a-t-elle changé ?</Text>
+        <Text style={styles.header}>{t('constraint.title')}</Text>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>
@@ -85,15 +87,13 @@ export default function ConfirmerContrainteScreen() {
         <ActivityIndicator color="#6c63ff" style={{ marginTop: 60 }} />
       ) : !profil ? (
         <View style={styles.emptyBox}>
-          <Text style={styles.emptyText}>Objectif introuvable.</Text>
+          <Text style={styles.emptyText}>{t('constraint.notFound')}</Text>
         </View>
       ) : (
         <KeyboardAvoidingView style={styles.flexFull} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
             <View style={styles.content}>
-              <Text style={styles.subtitle}>
-                Il y a plus de 30 jours, tu nous as dit que ceci te freinait pour « {displayNameOf(profil)} » :
-              </Text>
+              <Text style={styles.subtitle}>{t('constraint.intro', { goal: displayNameOf(profil) })}</Text>
               <View style={styles.contrainteBox}>
                 <Text style={styles.contrainteText}>{profil.contrainte}</Text>
               </View>
@@ -107,7 +107,7 @@ export default function ConfirmerContrainteScreen() {
                   >
                     {submitting
                       ? <ActivityIndicator color="#fff" />
-                      : <Text style={styles.btnText}>Toujours valide</Text>
+                      : <Text style={styles.btnText}>{t('constraint.stillValid')}</Text>
                     }
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -115,7 +115,7 @@ export default function ConfirmerContrainteScreen() {
                     onPress={() => setMode('edition')}
                     disabled={submitting}
                   >
-                    <Text style={[styles.btnText, { color: '#aaa' }]}>Préciser une nouvelle contrainte</Text>
+                    <Text style={[styles.btnText, { color: '#aaa' }]}>{t('constraint.newOne')}</Text>
                   </TouchableOpacity>
                 </>
               ) : (
@@ -126,7 +126,7 @@ export default function ConfirmerContrainteScreen() {
                     onChangeText={setTexte}
                     multiline
                     autoFocus
-                    placeholder="Décris ta contrainte actuelle…"
+                    placeholder={t('constraint.placeholder')}
                     placeholderTextColor="#666"
                   />
                   <TouchableOpacity
@@ -136,11 +136,11 @@ export default function ConfirmerContrainteScreen() {
                   >
                     {submitting
                       ? <ActivityIndicator color="#fff" />
-                      : <Text style={styles.btnText}>Valider</Text>
+                      : <Text style={styles.btnText}>{t('checkin.validate')}</Text>
                     }
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.skipBtn} onPress={() => setMode('choix')} disabled={submitting}>
-                    <Text style={styles.skipBtnText}>Retour</Text>
+                    <Text style={styles.skipBtnText}>{t('common.back')}</Text>
                   </TouchableOpacity>
                 </>
               )}

@@ -13,7 +13,8 @@ import { useAuth } from '../lib/auth';
 import { setPendingRoute } from '../lib/notificationRouting';
 import { formatLocalDate } from '../lib/labels';
 import PremiumGate from '../components/PremiumGate';
-import SignalCard, { SIGNAL_STYLES } from '../components/SignalCard';
+import SignalCard, { SIGNAL_STYLES, signalLabel } from '../components/SignalCard';
+import { useTranslation } from 'react-i18next';
 import CaptureBurst from '../components/CaptureBurst';
 import RevueSemaine from '../components/RevueSemaine';
 
@@ -31,6 +32,7 @@ function close(to: Href = '/(tabs)') {
 // ─── Barre de progression ─────────────────────────────────────────────────────
 
 function Progress({ step, onClose, revue }: { step: Step; onClose: () => void; revue?: boolean }) {
+  const { t } = useTranslation();
   return (
     <View style={styles.progressRow}>
       <View style={styles.progressBar}>
@@ -38,8 +40,8 @@ function Progress({ step, onClose, revue }: { step: Step; onClose: () => void; r
           <View key={i} style={[styles.progressSeg, i <= step && styles.progressSegOn]} />
         ))}
       </View>
-      <Text style={styles.progressLabel}>{revue && step === 1 ? 'Revue' : `${step}/3`}</Text>
-      <TouchableOpacity onPress={onClose} hitSlop={12} accessibilityLabel="Fermer le rituel">
+      <Text style={styles.progressLabel}>{revue && step === 1 ? t('ritual.review') : `${step}/3`}</Text>
+      <TouchableOpacity onPress={onClose} hitSlop={12} accessibilityLabel={t('ritual.closeA11y')}>
         <Text style={styles.closeBtn}>✕</Text>
       </TouchableOpacity>
     </View>
@@ -63,6 +65,7 @@ function StepBilan({ onNext, onSkip, onCompletedChange, onRevue }: {
   const [hasSignaux, setHasSignaux] = useState(false);
   const [nbPriorites, setNbPriorites] = useState(0);
   const [revue, setRevue] = useState<Revue | null>(null);
+  const { t } = useTranslation();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -97,7 +100,7 @@ function StepBilan({ onNext, onSkip, onCompletedChange, onRevue }: {
       await markTaskComplete(taskId, next ? 'complete' : 'en_cours');
     } catch (e: any) {
       setChecked(prev => ({ ...prev, [taskId]: !next }));
-      Alert.alert('Erreur', e.message ?? 'Mise à jour impossible');
+      Alert.alert(t('common.error'), e.message ?? t('ritual.updateFailed'));
     }
   }
 
@@ -117,44 +120,44 @@ function StepBilan({ onNext, onSkip, onCompletedChange, onRevue }: {
   if (error) {
     return (
       <View style={styles.centerBox}>
-        <Text style={styles.emptyText}>Impossible de charger ton bilan.</Text>
-        <TouchableOpacity style={styles.btn} onPress={load}><Text style={styles.btnText}>Réessayer</Text></TouchableOpacity>
-        <TouchableOpacity onPress={onSkip}><Text style={styles.skip}>Passer</Text></TouchableOpacity>
+        <Text style={styles.emptyText}>{t('ritual.loadFailed')}</Text>
+        <TouchableOpacity style={styles.btn} onPress={load}><Text style={styles.btnText}>{t('common.retry')}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={onSkip}><Text style={styles.skip}>{t('common.skip')}</Text></TouchableOpacity>
       </View>
     );
   }
 
   return (
     <>
-      <Text style={styles.title}>Qu'as-tu accompli aujourd'hui ?</Text>
+      <Text style={styles.title}>{t('ritual.bilanTitle')}</Text>
       {items.length === 0 ? (
         <View style={styles.centerBox}>
           <Text style={styles.emptyIcon}>🌤</Text>
-          <Text style={styles.emptyTitle}>Rien de prévu aujourd'hui</Text>
+          <Text style={styles.emptyTitle}>{t('ritual.nothingPlanned')}</Text>
           <TouchableOpacity style={styles.btn} onPress={onNext}>
-            <Text style={styles.btnText}>Passer à la capture</Text>
+            <Text style={styles.btnText}>{t('ritual.toCapture')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <>
           <ScrollView style={styles.flex} contentContainerStyle={{ paddingBottom: 16 }}>
-            {items.map((t, i) => {
-              const isChecked = !!checked[t.taskId];
-              const style = t.signal ? (SIGNAL_STYLES[t.signal] ?? SIGNAL_STYLES.opportunite) : null;
+            {items.map((task, i) => {
+              const isChecked = !!checked[task.taskId];
+              const style = task.signal ? (SIGNAL_STYLES[task.signal] ?? SIGNAL_STYLES.opportunite) : null;
               return (
                 <TouchableOpacity
-                  key={t.taskId}
+                  key={task.taskId}
                   style={[styles.taskRow, style && { backgroundColor: style.bg }]}
-                  onPress={() => toggle(t.taskId)}
+                  onPress={() => toggle(task.taskId)}
                   activeOpacity={0.8}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: isChecked }}
                 >
                   <View style={styles.flex}>
                     {style && i < nbPriorites && (
-                      <Text style={[styles.taskSignal, { color: style.text }]}>{style.label}</Text>
+                      <Text style={[styles.taskSignal, { color: style.text }]}>{signalLabel(task.signal)}</Text>
                     )}
-                    <Text style={[styles.taskText, isChecked && styles.taskTextDone]}>{t.content}</Text>
+                    <Text style={[styles.taskText, isChecked && styles.taskTextDone]}>{task.content}</Text>
                   </View>
                   <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
                     {isChecked && <Text style={styles.checkboxIcon}>✓</Text>}
@@ -164,9 +167,9 @@ function StepBilan({ onNext, onSkip, onCompletedChange, onRevue }: {
             })}
           </ScrollView>
           <TouchableOpacity style={styles.btn} onPress={handleNext}>
-            <Text style={styles.btnText}>Suivant</Text>
+            <Text style={styles.btnText}>{t('ritual.next')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={onSkip}><Text style={styles.skip}>Passer</Text></TouchableOpacity>
+          <TouchableOpacity onPress={onSkip}><Text style={styles.skip}>{t('common.skip')}</Text></TouchableOpacity>
         </>
       )}
     </>
@@ -180,6 +183,7 @@ function StepDemain({ onFinish }: { onFinish: () => void }) {
   const [signaux, setSignaux] = useState<Signal[]>([]);
   const [date,    setDate]    = useState<string | null>(null);
   const [stale,   setStale]   = useState(false);
+  const { t } = useTranslation();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -204,29 +208,29 @@ function StepDemain({ onFinish }: { onFinish: () => void }) {
     return (
       <View style={styles.centerBox}>
         <ActivityIndicator color="#6c63ff" size="large" />
-        <Text style={styles.loadingText}>Je prépare ta journée de demain…</Text>
+        <Text style={styles.loadingText}>{t('ritual.preparing')}</Text>
       </View>
     );
   }
 
   return (
     <>
-      <Text style={styles.title}>Ta journée de demain</Text>
+      <Text style={styles.title}>{t('ritual.tomorrowTitle')}</Text>
       {date && <Text style={styles.date}>{formatLocalDate(date)}</Text>}
       <ScrollView style={styles.flex} contentContainerStyle={{ paddingBottom: 16 }}>
         {stale && (
           <View style={styles.offlineBanner}>
-            <Text style={styles.offlineText}>Mise à jour en cours, tu les verras à 21 h</Text>
+            <Text style={styles.offlineText}>{t('ritual.stale')}</Text>
           </View>
         )}
         {signaux.slice(0, 3).map((s, i) => <SignalCard key={s.taskId} signal={s} index={i} />)}
         {!stale && signaux.length === 0 && (
-          <Text style={styles.emptyText}>Pas encore de priorités pour demain : ajoute des tâches à tes réalisations.</Text>
+          <Text style={styles.emptyText}>{t('ritual.noPriorities')}</Text>
         )}
-        <Text style={styles.closing}>C'est noté. Ton signal rouge t'attend demain matin.</Text>
+        <Text style={styles.closing}>{t('ritual.closing')}</Text>
       </ScrollView>
       <TouchableOpacity style={styles.btn} onPress={onFinish}>
-        <Text style={styles.btnText}>Terminer</Text>
+        <Text style={styles.btnText}>{t('ritual.finish')}</Text>
       </TouchableOpacity>
     </>
   );

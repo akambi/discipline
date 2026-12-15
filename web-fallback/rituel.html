@@ -67,23 +67,31 @@
     a.store { display: block; text-decoration: none; box-sizing: border-box; }
   </style>
 </head>
-<body>
+<body data-title-en="Your evening check-in — RedSignal">
   <div class="card">
     <div class="emoji">🌙</div>
-    <h1>Ton rituel de fin de journée</h1>
-    <p>
+    <h1 data-en="Your evening check-in">Ton rituel de fin de journée</h1>
+    <p data-en="2 minutes to review your day and clear your head. The check-in happens in the RedSignal app.">
       2 minutes pour faire le bilan et vider ta tête.
       Le rituel se fait dans l'app RedSignal.
     </p>
 
-    <a class="btn" href="pilotage://rituel?src=sms">Ouvrir dans l'app</a>
+    <a class="btn" href="pilotage://rituel?src=sms" data-en="Open in the app">Ouvrir dans l'app</a>
 
-    <p class="hint">Pas encore l'app sur ce téléphone ?</p>
-    <a class="copy-btn store" href="https://play.google.com/store/apps/details?id=com.akambi.pilotage" id="playLink">Télécharger sur Google Play</a>
-    <p class="hint" id="iosHint">Sur iPhone, cherche « RedSignal » dans l'App Store.</p>
+    <p class="hint" data-en="Don't have the app on this phone yet?">Pas encore l'app sur ce téléphone ?</p>
+    <a class="copy-btn store" href="https://play.google.com/store/apps/details?id=com.akambi.pilotage" id="playLink" data-en="Get it on Google Play">Télécharger sur Google Play</a>
+    <p class="hint" id="iosHint" data-en="On iPhone, search for “RedSignal” in the App Store.">Sur iPhone, cherche « RedSignal » dans l'App Store.</p>
   </div>
 
   <script>
+    // Langue de la page (1.6.0) : ?lang=en pour les comptes en anglais, français sinon.
+    const LANG = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'fr';
+    if (LANG === 'en') {
+      document.documentElement.lang = 'en';
+      document.querySelectorAll('[data-en]').forEach(e => { e.textContent = e.getAttribute('data-en'); });
+      if (document.body.dataset.titleEn) document.title = document.body.dataset.titleEn;
+    }
+
     // Affiche seulement l'indication du store de cet appareil.
     const ua = navigator.userAgent;
     if (/iPhone|iPad|iPod/.test(ua)) document.getElementById('playLink').style.display = 'none';

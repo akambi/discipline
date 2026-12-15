@@ -1,0 +1,19 @@
+{
+  "recalcError": "Erreur recalcul",
+  "title": "Priorités du jour",
+  "recalc": "↻ Recalculer",
+  "drift": {
+    "stalledDays": "Ta réalisation « {{goal}} » n'a pas avancé depuis {{count}} jours. Est-ce toujours ta priorité ?",
+    "stalled": "Ta réalisation « {{goal}} » n'avance pas ces derniers temps. Est-ce toujours ta priorité ?",
+    "continue": "Toujours ma priorité",
+    "modify": "Je veux la modifier",
+    "pause": "Mettre en pause"
+  },
+  "invitation": "Tes priorités seront plus utiles si tu précises ta réalisation « {{goal}} ». 2 minutes ?",
+  "clarify": "Préciser",
+  "constraintBanner": "🤔 Ta situation a-t-elle changé pour {{goal}} ?",
+  "suggestionsBanner": "💡 De nouvelles idées de tâches sont disponibles pour {{goal}}",
+  "oneOfYourGoals": "une de tes réalisations",
+  "emptyTitle": "Pas encore de signaux",
+  "emptyText": "Le moteur génère tes 3 priorités chaque soir à 21h.\nTu peux forcer le recalcul maintenant."
+}

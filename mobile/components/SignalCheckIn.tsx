@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
 import { markTaskComplete } from '../lib/api';
 import { useProfilNames } from '../lib/profils';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
   question: string;
@@ -19,8 +20,9 @@ interface Props {
 // check-in: a single question with "Oui" / "Pas encore" buttons.
 export default function SignalCheckIn({ question, taskId, profilLie, nonNegociableLie, showRetardMessage, onDone }: Props) {
   const { getProfilName } = useProfilNames();
+  const { t } = useTranslation();
   // Nom de la réalisation ; « principal » si elle est introuvable (supprimée).
-  const objectif = getProfilName(profilLie) ?? 'principal';
+  const objectif = getProfilName(profilLie) ?? t('checkin.mainGoal');
   const [submitting, setSubmitting] = useState(false);
   const [answered,   setAnswered]   = useState<'oui' | 'pas_encore' | null>(null);
 
@@ -30,7 +32,7 @@ export default function SignalCheckIn({ question, taskId, profilLie, nonNegociab
       if (taskId) await markTaskComplete(taskId, 'complete');
       setAnswered('oui');
     } catch (e: any) {
-      Alert.alert('Erreur', e.message ?? 'Impossible de marquer la tâche comme terminée');
+      Alert.alert(t('common.error'), e.message ?? t('checkin.markFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -44,10 +46,10 @@ export default function SignalCheckIn({ question, taskId, profilLie, nonNegociab
     return (
       <View style={styles.doneBox}>
         <Text style={styles.doneIcon}>🙌</Text>
-        <Text style={styles.doneText}>Bravo, continue !</Text>
+        <Text style={styles.doneText}>{t('checkin.wellDone')}</Text>
         {onDone && (
           <TouchableOpacity style={styles.backBtn} onPress={onDone}>
-            <Text style={styles.backBtnText}>Fermer</Text>
+            <Text style={styles.backBtnText}>{t('common.close')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -60,15 +62,15 @@ export default function SignalCheckIn({ question, taskId, profilLie, nonNegociab
         <Text style={styles.doneIcon}>💪</Text>
         {showRetardMessage ? (
           <Text style={styles.retardText}>
-            Tu retardes ton objectif <Text style={styles.retardBold}>{objectif}</Text>
+            {t('checkin.delayingPrefix')}<Text style={styles.retardBold}>{objectif}</Text>
             {nonNegociableLie ? ` : ${nonNegociableLie}.` : '.'}
           </Text>
         ) : (
-          <Text style={styles.doneText}>Note prise, à demain !</Text>
+          <Text style={styles.doneText}>{t('checkin.noted')}</Text>
         )}
         {onDone && (
           <TouchableOpacity style={styles.backBtn} onPress={onDone}>
-            <Text style={styles.backBtnText}>Fermer</Text>
+            <Text style={styles.backBtnText}>{t('common.close')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -84,7 +86,7 @@ export default function SignalCheckIn({ question, taskId, profilLie, nonNegociab
           onPress={handlePasEncore}
           disabled={submitting}
         >
-          <Text style={styles.notYetText}>Pas encore</Text>
+          <Text style={styles.notYetText}>{t('checkin.notYet')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.actionBtn, styles.doneBtn]}
@@ -93,7 +95,7 @@ export default function SignalCheckIn({ question, taskId, profilLie, nonNegociab
         >
           {submitting
             ? <ActivityIndicator size="small" color="#0f2c1f" />
-            : <Text style={styles.doneBtnText}>Oui</Text>
+            : <Text style={styles.doneBtnText}>{t('common.yes')}</Text>
           }
         </TouchableOpacity>
       </View>

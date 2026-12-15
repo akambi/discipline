@@ -19,19 +19,32 @@ export interface ProductLike {
   defaultOption?: { freePhase?: { billingPeriod?: { unit: string; value: number } | null } | null } | null;
 }
 
-const UNIT_FR: Record<string, [string, string]> = {
-  DAY:   ['jour', 'jours'],
-  WEEK:  ['semaine', 'semaines'],
-  MONTH: ['mois', 'mois'],
-  YEAR:  ['an', 'ans'],
+/** Langue des textes (1.6.0) ; module pur, sans i18next : français par défaut. */
+export type PaywallLanguage = 'fr' | 'en';
+
+const UNITS: Record<PaywallLanguage, Record<string, [string, string]>> = {
+  fr: {
+    DAY:   ['jour', 'jours'],
+    WEEK:  ['semaine', 'semaines'],
+    MONTH: ['mois', 'mois'],
+    YEAR:  ['an', 'ans'],
+  },
+  en: {
+    DAY:   ['day', 'days'],
+    WEEK:  ['week', 'weeks'],
+    MONTH: ['month', 'months'],
+    YEAR:  ['year', 'years'],
+  },
 };
 
-export function periodLabel(kind: PlanKind): string {
+export function periodLabel(kind: PlanKind, lang: PaywallLanguage = 'fr'): string {
+  if (lang === 'en') return kind === 'annual' ? 'year' : 'month';
   return kind === 'annual' ? 'an' : 'mois';
 }
 
-export function formatTrial(t: TrialInfo): string {
-  const [one, many] = UNIT_FR[t.unit] ?? ['jour', 'jours'];
+export function formatTrial(t: TrialInfo, lang: PaywallLanguage = 'fr'): string {
+  const table = UNITS[lang] ?? UNITS.fr;
+  const [one, many] = table[t.unit] ?? table.DAY;
   return `${t.value} ${t.value > 1 ? many : one}`;
 }
 
@@ -52,7 +65,14 @@ export function trialOf(product: ProductLike, eligible: boolean | null = null): 
 }
 
 /** Mention obligatoire sous chaque forfait / bouton. */
-export function termsLine(kind: PlanKind, product: ProductLike, trial: TrialInfo | null): string {
+export function termsLine(kind: PlanKind, product: ProductLike, trial: TrialInfo | null, lang: PaywallLanguage = 'fr'): string {
+  if (lang === 'en') {
+    const price = `${product.priceString} per ${periodLabel(kind, 'en')}`;
+    const tail  = 'Renews automatically, cancel anytime.';
+    return trial
+      ? `${formatTrial(trial, 'en')} free, then ${price}. ${tail}`
+      : `${price}. ${tail}`;
+  }
   const price = `${product.priceString} par ${periodLabel(kind)}`;
   const tail  = 'Renouvellement automatique, annulable à tout moment.';
   return trial
@@ -68,7 +88,8 @@ export function annualSavingsPercent(annual: ProductLike | null, monthly: Produc
   return pct > 0 ? pct : null;
 }
 
-export function ctaLabel(trial: TrialInfo | null): string {
+export function ctaLabel(trial: TrialInfo | null, lang: PaywallLanguage = 'fr'): string {
+  if (lang === 'en') return trial ? 'Start free trial' : 'Subscribe';
   return trial ? "Commencer l'essai gratuit" : "S'abonner";
 }
 
@@ -82,18 +103,19 @@ export interface EntitlementLike {
   billingIssueDetectedAt?: string | null;
 }
 
-export function formatDateFr(iso: string | null): string {
+export function formatDateFr(iso: string | null, lang: PaywallLanguage = 'fr'): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' });
+  return d.toLocaleDateString(lang === 'en' ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-/** « JJ/MM » dans le fuseau de l'appareil. */
-export function formatDayMonth(iso: string | null): string {
+/** « JJ/MM » (fr) ou « Jan 11 » (en), dans le fuseau de l'appareil. */
+export function formatDayMonth(iso: string | null, lang: PaywallLanguage = 'fr'): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
+  if (lang === 'en') return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
@@ -111,39 +133,78 @@ export interface ComplimentaryLike {
  * ou dernier connu), `server` = accès offert renvoyé par le serveur (un booléen
  * reste accepté : accès offert sans détail).
  */
+const STATUS = {
+  fr: {
+    billing:       { title: 'Problème de paiement', detail: 'Mets à jour ton moyen de paiement dans les réglages de ton store.' },
+    trial:         'Essai gratuit en cours',
+    trialDetail:   (d: string) => `Se termine le ${d}, puis renouvellement automatique.`,
+    trialOff:      'Essai gratuit annulé',
+    accessUntil:   (d: string) => `Accès jusqu'au ${d}.`,
+    active:        'Actif',
+    renews:        (d: string) => `Renouvellement le ${d}.`,
+    cancelled:     'Annulé',
+    offeredBy:     (l: string) => `Accès offert par ${l}`,
+    offered:       'Accès offert',
+    until:         (d: string) => `Jusqu'au ${d}.`,
+    offeredBeta:   'Accès offert (bêta)',
+    expired:       'Expiré',
+    since:         (d: string) => `Depuis le ${d}.`,
+    offeredEnded:  'Accès offert terminé',
+    none:          'Aucun abonnement',
+  },
+  en: {
+    billing:       { title: 'Payment issue', detail: 'Update your payment method in your store settings.' },
+    trial:         'Free trial active',
+    trialDetail:   (d: string) => `Ends on ${d}, then renews automatically.`,
+    trialOff:      'Free trial cancelled',
+    accessUntil:   (d: string) => `Access until ${d}.`,
+    active:        'Active',
+    renews:        (d: string) => `Renews on ${d}.`,
+    cancelled:     'Cancelled',
+    offeredBy:     (l: string) => `Free access from ${l}`,
+    offered:       'Free access',
+    until:         (d: string) => `Until ${d}.`,
+    offeredBeta:   'Free access (beta)',
+    expired:       'Expired',
+    since:         (d: string) => `Since ${d}.`,
+    offeredEnded:  'Free access ended',
+    none:          'No subscription',
+  },
+};
+
 export function subscriptionStatusLabel(
   entitlement: EntitlementLike | null,
   server: ComplimentaryLike | boolean | null,
+  lang: PaywallLanguage = 'fr',
 ): { title: string; detail: string | null } {
+  const L = STATUS[lang] ?? STATUS.fr;
   const comp: ComplimentaryLike = typeof server === 'boolean' || !server
     ? { complimentary: server === true, complimentaryPermanent: server === true }
     : server;
   if (entitlement?.isActive) {
-    const date = formatDateFr(entitlement.expirationDate);
-    if (entitlement.billingIssueDetectedAt) {
-      return { title: 'Problème de paiement', detail: 'Mets à jour ton moyen de paiement dans les réglages de ton store.' };
-    }
+    const date = formatDateFr(entitlement.expirationDate, lang);
+    if (entitlement.billingIssueDetectedAt) return { ...L.billing };
     if (entitlement.periodType === 'TRIAL') {
       return entitlement.willRenew
-        ? { title: 'Essai gratuit en cours', detail: `Se termine le ${date}, puis renouvellement automatique.` }
-        : { title: 'Essai gratuit annulé', detail: `Accès jusqu'au ${date}.` };
+        ? { title: L.trial, detail: L.trialDetail(date) }
+        : { title: L.trialOff, detail: L.accessUntil(date) };
     }
     return entitlement.willRenew
-      ? { title: 'Actif', detail: `Renouvellement le ${date}.` }
-      : { title: 'Annulé', detail: `Accès jusqu'au ${date}.` };
+      ? { title: L.active, detail: L.renews(date) }
+      : { title: L.cancelled, detail: L.accessUntil(date) };
   }
   if (comp.complimentary) {
     if (!comp.complimentaryPermanent && comp.complimentaryUntil) {
       return {
-        title:  comp.complimentaryLabel ? `Accès offert par ${comp.complimentaryLabel}` : 'Accès offert',
-        detail: `Jusqu'au ${formatDayMonth(comp.complimentaryUntil)}.`,
+        title:  comp.complimentaryLabel ? L.offeredBy(comp.complimentaryLabel) : L.offered,
+        detail: L.until(formatDayMonth(comp.complimentaryUntil, lang)),
       };
     }
-    return { title: 'Accès offert (bêta)', detail: null };
+    return { title: L.offeredBeta, detail: null };
   }
-  if (entitlement?.expirationDate) return { title: 'Expiré', detail: `Depuis le ${formatDateFr(entitlement.expirationDate)}.` };
+  if (entitlement?.expirationDate) return { title: L.expired, detail: L.since(formatDateFr(entitlement.expirationDate, lang)) };
   if (comp.complimentaryExpiredAt) {
-    return { title: 'Accès offert terminé', detail: `Depuis le ${formatDayMonth(comp.complimentaryExpiredAt)}.` };
+    return { title: L.offeredEnded, detail: L.since(formatDayMonth(comp.complimentaryExpiredAt, lang)) };
   }
-  return { title: 'Aucun abonnement', detail: null };
+  return { title: L.none, detail: null };
 }

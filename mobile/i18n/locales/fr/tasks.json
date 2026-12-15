@@ -1,0 +1,19 @@
+{
+  "filters": {
+    "all": "Toutes",
+    "en_cours": "En cours",
+    "complete": "Complétées"
+  },
+  "title": "Mes tâches",
+  "search": "Rechercher…",
+  "a11yHint": "Modifier ou supprimer",
+  "task": "Tâche",
+  "emptyContent": "Le texte ne peut pas être vide.",
+  "deleteTitle": "Supprimer cette tâche ?",
+  "deleteBody": "« {{content}} » sera supprimée, y compris de tes priorités.",
+  "empty": "Aucune tâche",
+  "emptySearch": "Aucune tâche pour « {{search}} »",
+  "editTitle": "Modifier la tâche",
+  "linkedGoal": "Réalisation liée",
+  "none": "Aucune"
+}

@@ -31,9 +31,9 @@
   </style>
 </head>
 <body>
-  <main>
+  <main data-lang="fr">
     <h1>Politique de confidentialité</h1>
-    <p class="lead">Dernière mise à jour : 27 novembre 2026</p>
+    <p class="lead">Dernière mise à jour : 15 décembre 2026</p>
 
     <p>RedSignal est une application de priorisation personnelle. Cette page explique quelles données nous collectons, pourquoi, avec qui elles sont partagées et comment les supprimer.</p>
 
@@ -41,7 +41,7 @@
     <table>
       <tr><th>Donnée</th><th>Utilisation</th></tr>
       <tr><td>Adresse email</td><td>Connexion par lien magique, identification du compte.</td></tr>
-      <tr><td>Prénom (déduit de l'email), fuseau horaire</td><td>Personnalisation et envoi des rappels à la bonne heure.</td></tr>
+      <tr><td>Prénom (déduit de l'email), fuseau horaire, langue de l'app</td><td>Personnalisation et envoi des rappels à la bonne heure, dans ta langue.</td></tr>
       <tr><td>Tâches, réalisations, contraintes, priorités</td><td>Fonctionnement de l'application : capture, classement, calcul des priorités du jour, suggestions.</td></tr>
       <tr><td>Réponses à l'entretien de clarification d'une réalisation (texte), réalisation précisée (formulation, motivation, échéance, obstacle principal, levier) et ses versions successives</td><td>Préciser tes réalisations pour que tes priorités et suggestions soient utiles. Les réponses de l'entretien sont effacées au bout de 7 jours ; seule ta première réponse reste enregistrée avec la réalisation.</td></tr>
       <tr><td>Revue de la semaine (ce qui a avancé, obstacle confirmé ou non), suivi du rituel du soir</td><td>Repérer une réalisation qui n'avance plus et te proposer de la préciser ou de la mettre en pause.</td></tr>
@@ -81,5 +81,65 @@
 
     <footer>RedSignal</footer>
   </main>
+  <main data-lang="en" lang="en" hidden>
+    <h1>Privacy Policy</h1>
+    <p class="lead">Last updated: December 15, 2026</p>
+
+    <p>RedSignal is a personal prioritization app. This page explains what data we collect, why, who it is shared with, and how to delete it.</p>
+
+    <h2>Data we collect</h2>
+    <table>
+      <tr><th>Data</th><th>Use</th></tr>
+      <tr><td>Email address</td><td>Magic-link sign-in, account identification.</td></tr>
+      <tr><td>First name (derived from your email), time zone, app language</td><td>Personalization and sending reminders at the right time, in your language.</td></tr>
+      <tr><td>Tasks, goals, blockers, priorities</td><td>Running the app: capture, sorting, calculating your daily priorities, suggestions.</td></tr>
+      <tr><td>Answers to the goal clarification interview (text), the clarified goal (wording, motivation, deadline, main obstacle, lever) and its successive versions</td><td>Sharpening your goals so your priorities and suggestions are useful. Interview answers are deleted after 7 days; only your first answer is kept with the goal.</td></tr>
+      <tr><td>Weekly review (what moved forward, obstacle confirmed or not), evening check-in tracking</td><td>Spotting a goal that has stalled and offering to sharpen it or pause it.</td></tr>
+      <tr><td>Reminder times and preferences</td><td>Sending the notifications you chose.</td></tr>
+      <tr><td>Phone number (optional)</td><td>Sending the evening reminder by text, only if you provided it.</td></tr>
+      <tr><td>Device notification token</td><td>Sending push notifications.</td></tr>
+      <tr><td>Subscription status (plan, expiration date, trial)</td><td>Access to Premium features.</td></tr>
+      <tr><td>Access offered by a partner: partner name (gym, association, school), code used, activation and end dates</td><td>Free Premium access for the agreed period, and measuring sign-ups and subscriptions per partner.</td></tr>
+      <tr><td>Dates of first sign-in and last use</td><td>Measuring app usage (aggregate statistics, including per partner).</td></tr>
+    </table>
+    <p>If you activate partner access at <a href="/club?lang=en">pilotage.akambi.com/club</a>, the email address you enter is used to create your account and send you installation instructions. The partner's name is kept with your account to measure sign-ups per partner. The partner receives no personal data from us: only, on request, aggregate numbers (activations, active users, subscribers). To limit abuse, the activation page's IP address is used in encrypted (hashed) form and deleted after two hours at most.</p>
+    <p>Voice dictation (task capture, clarification interview, weekly review) is transcribed directly on your phone when it supports it. Otherwise, it uses Apple's (iPhone) or Google's (Android) speech recognition service, which then receives the audio to transcribe it. We only receive the text, never the audio recording.</p>
+    <p>We do not collect your location, contacts or photos, and we do not use any advertising trackers.</p>
+
+    <h2>Service providers</h2>
+    <ul>
+      <li><strong>Amazon Web Services</strong> (United States, us-east-1 region): hosting, database, sending emails and text messages.</li>
+      <li><strong>Anthropic (Claude API)</strong>: AI analysis of the text of your tasks, goals and clarification interview answers, to sort them, clarify your goals, calculate your priorities and offer suggestions. Only text is sent (your spoken answer is transcribed on your phone when possible), never audio. Anthropic does not use this data to train its models.</li>
+      <li><strong>Expo</strong>: delivering push notifications.</li>
+      <li><strong>RevenueCat</strong>: subscription management (internal ID and purchase history, without your name or email).</li>
+      <li><strong>Apple and Google</strong>: subscription payments. We never have access to your payment information.</li>
+    </ul>
+    <p>We do not sell your data and do not share it with anyone else.</p>
+
+    <h2>Retention</h2>
+    <p>Your data is kept as long as your account exists. Our servers' technical logs are deleted automatically after 90 days at most.</p>
+
+    <h2>Deletion and your rights</h2>
+    <p>You can delete your account and all your data at any time from the app (Settings &gt; Delete my account). See <a href="/supprimer-compte?lang=en">how to delete your account</a>.</p>
+    <p>For any request to access, correct or delete your data, or for any question, write to <a href="mailto:akambi@reussiraletranger.com">akambi@reussiraletranger.com</a>.</p>
+
+    <h2>Children</h2>
+    <p>RedSignal is not intended for children under 13.</p>
+
+    <h2>Changes</h2>
+    <p>If this policy changes significantly, we will let you know in the app.</p>
+
+    <footer>RedSignal</footer>
+  </main>
+  <script>
+    // Langue de la page (1.6.0) : ?lang=fr|en, sinon langue du navigateur.
+    (function () {
+      var q = new URLSearchParams(location.search).get('lang');
+      var l = q === 'en' || q === 'fr' ? q : (/^fr\b/i.test(navigator.language || '') ? 'fr' : 'en');
+      document.documentElement.lang = l;
+      document.querySelectorAll('[data-lang]').forEach(function (e) { e.hidden = e.getAttribute('data-lang') !== l; });
+      if(l==='en')document.title='RedSignal — Privacy Policy';
+    })();
+  </script>
 </body>
 </html>

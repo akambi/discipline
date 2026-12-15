@@ -113,3 +113,34 @@ describe('statut dans Réglages — accès offert à durée limitée (v1.4.0)', 
   });
 });
 
+
+// ─── 1.6.0 : anglais (le français reste la valeur par défaut) ───────────────
+
+describe('anglais', () => {
+  test('essai : mention et bouton', () => {
+    const trial = T.trialOf(ANNUAL_IOS, true);
+    expect(T.termsLine('annual', { ...ANNUAL_IOS, priceString: 'US$99.99' }, trial, 'en'))
+      .toBe('7 days free, then US$99.99 per year. Renews automatically, cancel anytime.');
+    expect(T.ctaLabel(trial, 'en')).toBe('Start free trial');
+    expect(T.ctaLabel(null, 'en')).toBe('Subscribe');
+    expect(T.termsLine('monthly', { ...MONTHLY_IOS, priceString: 'US$14.99' }, null, 'en'))
+      .toBe('US$14.99 per month. Renews automatically, cancel anytime.');
+  });
+
+  test('durées au singulier et au pluriel', () => {
+    expect(T.formatTrial({ value: 1, unit: 'WEEK' }, 'en')).toBe('1 week');
+    expect(T.formatTrial({ value: 2, unit: 'MONTH' }, 'en')).toBe('2 months');
+    expect(T.formatTrial({ value: 2, unit: 'MONTH' })).toBe('2 mois');
+  });
+
+  test('statut d\'abonnement dans Réglages', () => {
+    const ent = { isActive: true, willRenew: true, periodType: 'NORMAL', expirationDate: '2027-02-11T12:00:00Z' };
+    const en = T.subscriptionStatusLabel(ent, null, 'en');
+    expect(en.title).toBe('Active');
+    expect(en.detail).toMatch(/^Renews on .*2027\.$/);
+    expect(T.subscriptionStatusLabel(ent, null).title).toBe('Actif');
+    expect(T.subscriptionStatusLabel(null, { complimentary: true, complimentaryUntil: '2027-01-11T15:00:00Z', complimentaryLabel: 'Concordia' }, 'en'))
+      .toEqual({ title: 'Free access from Concordia', detail: expect.stringMatching(/^Until Jan 1[01]\.$/) });
+    expect(T.subscriptionStatusLabel(null, null, 'en')).toEqual({ title: 'No subscription', detail: null });
+  });
+});

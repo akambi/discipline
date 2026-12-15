@@ -1,0 +1,12 @@
+{
+  "markFailed": "Impossible de marquer la tâche comme terminée",
+  "wellDone": "Bravo, continue !",
+  "noted": "Note prise, à demain !",
+  "delayingPrefix": "Tu retardes ton objectif ",
+  "mainGoal": "principal",
+  "notYet": "Pas encore",
+  "confirmTitle": "As-tu fait tes 3 priorités ?",
+  "allDone": "Bravo, à demain !",
+  "someDone": "Bien avancé, à demain !",
+  "validate": "Valider"
+}

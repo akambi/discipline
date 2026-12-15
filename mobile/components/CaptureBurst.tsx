@@ -8,16 +8,13 @@ import { enqueueTask, flushQueue, readQueue, removeQueued, subscribeQueue } from
 import { useSpeechInput } from '../lib/useSpeechInput';
 import { categoryLabel } from '../lib/labels';
 import { ProfilBadge } from '../lib/profils';
+import { useTranslation } from 'react-i18next';
 
 // Capture en rafale (dictée ou clavier, file hors ligne) : étape 2 du rituel
 // et dernière étape de l'onboarding (1.5.0).
 
-const SUGGESTIONS = [
-  'Une tâche qui attend ?',
-  'Une idée de projet ?',
-  'Un appel à passer ?',
-  'Une chose qui te trotte dans la tête ?',
-];
+// burst.suggestions.0 … 3 (i18n).
+const SUGGESTIONS = ['0', '1', '2', '3'] as const;
 const SUGGESTION_INTERVAL_MS = 3000;
 const RETRY_INTERVAL_MS      = 10_000;
 const FLUSH_WAIT_MS          = 3000;
@@ -31,6 +28,7 @@ interface Captured {
 
 function RotatingSuggestion() {
   const [index, setIndex] = useState(0);
+  const { t } = useTranslation();
   const opacity = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -43,12 +41,12 @@ function RotatingSuggestion() {
     return () => clearInterval(id);
   }, []);
 
-  return <Animated.Text style={[styles.subtitle, { opacity }]}>{SUGGESTIONS[index]}</Animated.Text>;
+  return <Animated.Text style={[styles.subtitle, { opacity }]}>{t(`burst.suggestions.${SUGGESTIONS[index]}`)}</Animated.Text>;
 }
 
 export default function CaptureBurst({
   onNext, onSkip, onCapturedChange,
-  title = "Qu'as-tu en tête ?", subtitle, sectionLabel = 'Capturé ce soir', doneLabel = "J'ai tout vidé", skipLabel = 'Passer',
+  title: titleProp, subtitle, sectionLabel: sectionProp, doneLabel: doneProp, skipLabel: skipProp,
 }: {
   onNext: () => void;
   onSkip: () => void;
@@ -60,6 +58,11 @@ export default function CaptureBurst({
   doneLabel?: string;
   skipLabel?: string;
 }) {
+  const { t } = useTranslation();
+  const title        = titleProp   ?? t('burst.title');
+  const sectionLabel = sectionProp ?? t('burst.section');
+  const doneLabel    = doneProp    ?? t('burst.done');
+  const skipLabel    = skipProp    ?? t('common.skip');
   const [input,    setInput]    = useState('');
   const [captured, setCaptured] = useState<Captured[]>([]);
   const [leaving,  setLeaving]  = useState(false);
@@ -107,7 +110,7 @@ export default function CaptureBurst({
         setCaptured(prev => prev.map(c => (c.clientTaskId === e.clientTaskId ? { ...c, status: 'sent', result: e.result } : c)));
       } else if (e.type === 'dropped') {
         setCaptured(prev => prev.filter(c => c.clientTaskId !== e.clientTaskId));
-        Alert.alert('Tâche non enregistrée', e.error);
+        Alert.alert(t('burst.notSaved'), e.error);
       }
     });
     const retry = setInterval(flush, RETRY_INTERVAL_MS);
@@ -130,7 +133,7 @@ export default function CaptureBurst({
         await deleteTask(item.result.taskId);
       } catch (e: any) {
         setCaptured(prev => [...prev, item]);
-        Alert.alert('Erreur', e.message ?? 'Suppression impossible');
+        Alert.alert(t('common.error'), e.message ?? t('burst.deleteFailed'));
       }
       return;
     }
@@ -157,7 +160,7 @@ export default function CaptureBurst({
         <TouchableOpacity
           style={[styles.micSmall, listening && styles.micSmallActive]}
           onPress={listening ? stop : start}
-          accessibilityLabel={listening ? 'Arrêter la dictée' : 'Dicter une tâche'}
+          accessibilityLabel={listening ? t('burst.stopDictation') : t('burst.dictate')}
         >
           <Text style={styles.micSmallIcon}>{listening ? '⏹' : '🎙'}</Text>
         </TouchableOpacity>
@@ -167,7 +170,7 @@ export default function CaptureBurst({
           value={listening ? transcript : input}
           onChangeText={setInput}
           editable={!listening}
-          placeholder={listening ? 'Parle maintenant…' : 'Écris ou dicte une tâche…'}
+          placeholder={listening ? t('burst.speakNow') : t('burst.placeholder')}
           placeholderTextColor="#666"
           returnKeyType="done"
           blurOnSubmit={false}
@@ -175,14 +178,14 @@ export default function CaptureBurst({
           multiline
         />
         <TouchableOpacity style={[styles.addBtn, !input.trim() && styles.btnDisabled]} onPress={add} disabled={!input.trim() || listening}>
-          <Text style={styles.btnText}>Ajouter</Text>
+          <Text style={styles.btnText}>{t('common.add')}</Text>
         </TouchableOpacity>
       </View>
 
       {queuedCount > 0 && (
         <View style={styles.offlineBanner}>
           <Text style={styles.offlineText}>
-            📡 {queuedCount} tâche{queuedCount > 1 ? 's' : ''} {queuedCount > 1 ? 'seront envoyées' : 'sera envoyée'} dès que possible
+            {t('burst.queued', { count: queuedCount })}
           </Text>
         </View>
       )}
@@ -194,8 +197,8 @@ export default function CaptureBurst({
             <View style={styles.flex}>
               <Text style={styles.taskText}>{c.content}</Text>
               <View style={styles.badges}>
-                {c.status === 'sending' && <Text style={styles.statusText}>envoi…</Text>}
-                {c.status === 'queued' && <Text style={[styles.statusText, styles.statusQueued]}>hors ligne · en attente</Text>}
+                {c.status === 'sending' && <Text style={styles.statusText}>{t('burst.sending')}</Text>}
+                {c.status === 'queued' && <Text style={[styles.statusText, styles.statusQueued]}>{t('burst.offline')}</Text>}
                 {c.status === 'sent' && c.result && (
                   <>
                     <Text style={styles.badge}>{categoryLabel(c.result.category)}</Text>
@@ -204,7 +207,7 @@ export default function CaptureBurst({
                 )}
               </View>
             </View>
-            <TouchableOpacity onPress={() => remove(c)} hitSlop={10} accessibilityLabel="Supprimer cette tâche">
+            <TouchableOpacity onPress={() => remove(c)} hitSlop={10} accessibilityLabel={t('burst.deleteTask')}>
               <Text style={styles.trash}>🗑</Text>
             </TouchableOpacity>
           </View>

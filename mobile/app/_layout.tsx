@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { View, ActivityIndicator } from 'react-native';
+import { initLanguage } from '../i18n';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
@@ -52,8 +54,24 @@ function RootLayoutInner() {
   );
 }
 
+// 1.6.0 : la langue est lue (AsyncStorage) avant le premier écran, pour ne
+// jamais afficher un écran en français puis en anglais.
+function LanguageGate({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => { initLanguage().finally(() => setReady(true)); }, []);
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#1a1a2e' }}>
+        <ActivityIndicator color="#fff" />
+      </View>
+    );
+  }
+  return <>{children}</>;
+}
+
 export default function RootLayout() {
   return (
+    <LanguageGate>
     <AuthProvider>
       <PremiumProvider>
         <ProfilNamesProvider>
@@ -61,5 +79,6 @@ export default function RootLayout() {
         </ProfilNamesProvider>
       </PremiumProvider>
     </AuthProvider>
+    </LanguageGate>
   );
 }

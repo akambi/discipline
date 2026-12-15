@@ -1,0 +1,18 @@
+{
+  "gate": {
+    "capture": {
+      "title": "La capture est réservée à Premium",
+      "text": "Dicte ou écris tes tâches : RedSignal les classe et les relie à tes réalisations."
+    },
+    "priorities": {
+      "title": "Tes priorités du jour sont réservées à Premium",
+      "text": "Chaque soir, RedSignal choisit les 3 tâches qui font vraiment avancer tes réalisations."
+    },
+    "rituel": {
+      "title": "Le rituel de fin de journée est réservé à Premium",
+      "text": "Deux minutes chaque soir : bilan de ta journée, tout ce que tu as en tête, et tes 3 priorités de demain."
+    },
+    "discover": "Découvrir Premium",
+    "hint": "Tes tâches et tes réglages restent accessibles dans les autres onglets."
+  }
+}

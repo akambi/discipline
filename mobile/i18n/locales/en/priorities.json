@@ -1,0 +1,19 @@
+{
+  "recalcError": "Couldn't recalculate",
+  "title": "Today's top 3",
+  "recalc": "↻ Recalculate",
+  "drift": {
+    "stalledDays": "Your goal “{{goal}}” hasn't moved in {{count}} days. Is it still your priority?",
+    "stalled": "Your goal “{{goal}}” hasn't moved lately. Is it still your priority?",
+    "continue": "Still my priority",
+    "modify": "I want to change it",
+    "pause": "Pause it"
+  },
+  "invitation": "Your priorities will be more useful if you sharpen your goal “{{goal}}”. 2 minutes?",
+  "clarify": "Sharpen it",
+  "constraintBanner": "🤔 Has anything changed for {{goal}}?",
+  "suggestionsBanner": "💡 New task ideas are ready for {{goal}}",
+  "oneOfYourGoals": "one of your goals",
+  "emptyTitle": "No signals yet",
+  "emptyText": "Your top 3 is generated every evening.\nYou can recalculate it now."
+}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import { Suggestion, respondToSuggestion } from '../lib/api';
+import { useTranslation } from 'react-i18next';
 
 interface Props {
   suggestions: Suggestion[];
@@ -18,6 +19,7 @@ export default function SuggestionsChecklist({ suggestions, profilNoms, submitLa
     () => Object.fromEntries(suggestions.map(s => [s.suggestionId, true]))
   );
   const [submitting, setSubmitting] = useState(false);
+  const { t } = useTranslation();
 
   function toggle(id: string) {
     setChecked(prev => ({ ...prev, [id]: !prev[id] }));
@@ -37,7 +39,7 @@ export default function SuggestionsChecklist({ suggestions, profilNoms, submitLa
       }
       onDone();
     } catch (e: any) {
-      Alert.alert('Erreur', e.message ?? "Impossible d'ajouter les tâches");
+      Alert.alert(t('common.error'), e.message ?? t('suggestions.addFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -67,7 +69,7 @@ export default function SuggestionsChecklist({ suggestions, profilNoms, submitLa
       <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={submitting}>
         {submitting
           ? <ActivityIndicator color="#fff" />
-          : <Text style={styles.submitText}>{submitLabel ?? 'Ajouter les tâches sélectionnées'}</Text>
+          : <Text style={styles.submitText}>{submitLabel ?? t('suggestions.addSelected')}</Text>
         }
       </TouchableOpacity>
     </View>

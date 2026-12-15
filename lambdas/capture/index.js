@@ -6,6 +6,7 @@ const { DynamoDBDocumentClient, QueryCommand, PutCommand, GetCommand, UpdateComm
 const { v4: uuidv4 }                                             = require('uuid');
 const { extractTask }                                            = require('./extractTask');
 const { isPremium }                                              = require('./premium');
+const i18n                                                      = require('./i18n');
 const { contexteLocal }                                          = require('./goalContext');
 
 const REGION        = process.env.DYNAMODB_REGION  || 'us-east-1';
@@ -48,11 +49,17 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json',
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept-Language',
 };
 
+// 1.6.0 : langue de la requête (Accept-Language), français sans en-tête.
+let requestLanguage = null;
+
 function respond(statusCode, body) {
-  return { statusCode, headers: CORS_HEADERS, body: JSON.stringify(body) };
+  const out = body && typeof body.error === 'string'
+    ? { ...body, error: i18n.translateError(requestLanguage, body.error) }
+    : body;
+  return { statusCode, headers: CORS_HEADERS, body: JSON.stringify(out) };
 }
 
 function verifyJwt(event) {
@@ -77,6 +84,7 @@ async function getProfilsActifs(userId) {
 }
 
 exports.handler = async (event) => {
+  requestLanguage = i18n.headerLanguage(event.headers);
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };
   }

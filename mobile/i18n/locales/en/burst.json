@@ -1,0 +1,22 @@
+{
+  "suggestions": {
+    "0": "A task that's waiting?",
+    "1": "A project idea?",
+    "2": "A call to make?",
+    "3": "Something on your mind?"
+  },
+  "title": "What's on your mind?",
+  "section": "Captured tonight",
+  "done": "My head is clear",
+  "notSaved": "Task not saved",
+  "deleteFailed": "Couldn't delete it",
+  "stopDictation": "Stop dictation",
+  "dictate": "Dictate a task",
+  "speakNow": "Go ahead, I'm listening…",
+  "placeholder": "Type or dictate a task…",
+  "queued_one": "📡 {{count}} task will be sent as soon as possible",
+  "queued_other": "📡 {{count}} tasks will be sent as soon as possible",
+  "sending": "sending…",
+  "offline": "offline · waiting",
+  "deleteTask": "Delete this task"
+}

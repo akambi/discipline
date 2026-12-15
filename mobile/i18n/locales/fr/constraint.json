@@ -1,0 +1,11 @@
+{
+  "vagueTitle": "Précisons un peu",
+  "vagueBody": "Précisons un peu pour que tes priorités soient utiles. 1 ou 2 questions ?",
+  "clarify": "Préciser",
+  "title": "Ta situation a-t-elle changé ?",
+  "notFound": "Objectif introuvable.",
+  "intro": "Il y a plus de 30 jours, tu nous as dit que ceci te freinait pour « {{goal}} » :",
+  "stillValid": "Toujours valide",
+  "newOne": "Préciser une nouvelle contrainte",
+  "placeholder": "Décris ta contrainte actuelle…"
+}

@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
+import i18n from '../i18n';
 import { registerPushToken } from './api';
 
 const TOKEN_KEY = 'expo_push_token';
@@ -17,7 +18,7 @@ export const ANDROID_CHANNEL_ID = 'default';
 async function ensureAndroidChannel() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
-    name:             'Rappels',
+    name:             i18n.t('common.remindersChannel'), // renommé à chaque enregistrement (1.6.0)
     importance:       Notifications.AndroidImportance.MAX,
     lightColor:       '#E84034',
     vibrationPattern: [0, 250, 250, 250],

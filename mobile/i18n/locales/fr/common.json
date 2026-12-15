@@ -1,0 +1,36 @@
+{
+  "error": "Erreur",
+  "cancel": "Annuler",
+  "close": "Fermer",
+  "ok": "OK",
+  "save": "Enregistrer",
+  "saving": "Enregistrement…",
+  "continue": "Continuer",
+  "later": "Plus tard",
+  "retry": "Réessayer",
+  "back": "Retour",
+  "delete": "Supprimer",
+  "edit": "Modifier",
+  "confirm": "Confirmer",
+  "yes": "Oui",
+  "no": "Non",
+  "add": "Ajouter",
+  "skip": "Passer",
+  "loading": "Chargement…",
+  "networkError": "Erreur réseau",
+  "genericError": "Une erreur est survenue. Réessaie.",
+  "weekdays": {
+    "0": "Dimanche",
+    "1": "Lundi",
+    "2": "Mardi",
+    "3": "Mercredi",
+    "4": "Jeudi",
+    "5": "Vendredi",
+    "6": "Samedi"
+  },
+  "languages": {
+    "fr": "Français",
+    "en": "English"
+  },
+  "remindersChannel": "Rappels"
+}

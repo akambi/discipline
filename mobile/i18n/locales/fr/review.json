@@ -1,0 +1,15 @@
+{
+  "pauseFailed": "Mise en pause impossible",
+  "kicker": "Revue de la semaine",
+  "progressTitle": "Qu'est-ce qui a avancé cette semaine ?",
+  "noneDone": "Aucune tâche terminée cette semaine — ce n'est pas grave, c'est le moment d'ajuster.",
+  "dictate": "Dicter un progrès",
+  "notePlaceholder": "Un autre progrès ? (facultatif)",
+  "stillPriority": "Est-ce toujours ta priorité ?",
+  "modify": "La modifier",
+  "pause": "La mettre en pause",
+  "obstacleTitle": "Ton obstacle principal est-il toujours :",
+  "obstacle": "« {{obstacle}} » ?",
+  "changed": "Il a changé",
+  "skipAll": "Passer la revue"
+}

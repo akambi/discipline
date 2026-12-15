@@ -7,6 +7,8 @@ import { router } from 'expo-router';
 import { requestMagicLink, loginWithCode } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { suggestEmailFix } from '../../lib/emailTypo';
+import { useTranslation } from 'react-i18next';
+import { LanguageToggle } from '../../components/LanguageToggle';
 
 export default function AuthEmailScreen() {
   const [email,   setEmail]   = useState('');
@@ -16,6 +18,7 @@ export default function AuthEmailScreen() {
   const [codeMode, setCodeMode] = useState(false);
   const [code,     setCode]     = useState('');
   const { signIn } = useAuth();
+  const { t } = useTranslation();
 
   function handleSend() {
     if (!email.trim() || loading) return;
@@ -25,11 +28,11 @@ export default function AuthEmailScreen() {
       return;
     }
     Alert.alert(
-      'Vérifie ton adresse',
-      `Tu voulais dire ${suggestion} ?`,
+      t('auth.checkEmailTitle'),
+      t('auth.didYouMean', { suggestion }),
       [
-        { text: 'Non, garder', style: 'cancel', onPress: () => sendTo(email) },
-        { text: 'Oui, corriger', onPress: () => { setEmail(suggestion); sendTo(suggestion); } },
+        { text: t('auth.keepAddress'), style: 'cancel', onPress: () => sendTo(email) },
+        { text: t('auth.fixAddress'), onPress: () => { setEmail(suggestion); sendTo(suggestion); } },
       ],
     );
   }
@@ -41,7 +44,7 @@ export default function AuthEmailScreen() {
       if (res.mode === 'code') setCodeMode(true);
       else setSent(true);
     } catch (e: any) {
-      Alert.alert('Erreur', e.message ?? 'Impossible d\'envoyer le lien');
+      Alert.alert(t('common.error'), e.message ?? t('auth.sendFailed'));
     } finally {
       setLoading(false);
     }
@@ -58,10 +61,10 @@ export default function AuthEmailScreen() {
         email:    data.email,
         prenom:   data.prenom,
         timezone: data.timezone,
-      });
+      }, { language: data.language });
       router.replace(data.isNew ? '/(onboarding)/welcome' : '/(tabs)');
     } catch (e: any) {
-      Alert.alert('Erreur', e.message ?? 'Code invalide');
+      Alert.alert(t('common.error'), e.message ?? t('auth.invalidCode'));
     } finally {
       setLoading(false);
     }
@@ -74,9 +77,9 @@ export default function AuthEmailScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Text style={styles.emoji}>🔑</Text>
-        <Text style={styles.title}>Code de connexion</Text>
+        <Text style={styles.title}>{t('auth.codeTitle')}</Text>
         <Text style={styles.subtitle}>
-          Saisis le code de connexion associé à{'\n'}
+          {t('auth.codeSubtitle')}{'\n'}
           <Text style={styles.highlight}>{email.trim().toLowerCase()}</Text>
         </Text>
 
@@ -84,7 +87,7 @@ export default function AuthEmailScreen() {
           style={styles.input}
           value={code}
           onChangeText={setCode}
-          placeholder="Code"
+          placeholder={t('auth.codePlaceholder')}
           placeholderTextColor="#666"
           autoCapitalize="none"
           autoCorrect={false}
@@ -100,12 +103,12 @@ export default function AuthEmailScreen() {
         >
           {loading
             ? <ActivityIndicator color="#fff" />
-            : <Text style={styles.btnText}>Se connecter</Text>
+            : <Text style={styles.btnText}>{t('auth.signIn')}</Text>
           }
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.linkBtn} onPress={() => { setCodeMode(false); setCode(''); }}>
-          <Text style={styles.linkBtnText}>Changer d'adresse</Text>
+          <Text style={styles.linkBtnText}>{t('auth.changeAddress')}</Text>
         </TouchableOpacity>
       </KeyboardAvoidingView>
     );
@@ -115,13 +118,13 @@ export default function AuthEmailScreen() {
     return (
       <View style={styles.container}>
         <Text style={styles.emoji}>📬</Text>
-        <Text style={styles.title}>Vérifie ta boîte mail</Text>
+        <Text style={styles.title}>{t('auth.sentTitle')}</Text>
         <Text style={styles.subtitle}>
-          Un lien de connexion a été envoyé à{'\n'}
+          {t('auth.sentSubtitle')}{'\n'}
           <Text style={styles.highlight}>{email}</Text>
         </Text>
         <TouchableOpacity style={styles.linkBtn} onPress={() => setSent(false)}>
-          <Text style={styles.linkBtnText}>Changer d'adresse</Text>
+          <Text style={styles.linkBtnText}>{t('auth.changeAddress')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -132,15 +135,16 @@ export default function AuthEmailScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <LanguageToggle style={styles.toggle} />
       <Text style={styles.emoji}>🎯</Text>
       <Text style={styles.title}>RedSignal</Text>
-      <Text style={styles.subtitle}>Entre ton adresse email pour recevoir un lien de connexion</Text>
+      <Text style={styles.subtitle}>{t('auth.emailSubtitle')}</Text>
 
       <TextInput
         style={styles.input}
         value={email}
         onChangeText={setEmail}
-        placeholder="ton@email.com"
+        placeholder={t('auth.emailPlaceholder')}
         placeholderTextColor="#666"
         keyboardType="email-address"
         autoCapitalize="none"
@@ -156,7 +160,7 @@ export default function AuthEmailScreen() {
       >
         {loading
           ? <ActivityIndicator color="#fff" />
-          : <Text style={styles.btnText}>Recevoir le lien</Text>
+          : <Text style={styles.btnText}>{t('auth.sendLink')}</Text>
         }
       </TouchableOpacity>
     </KeyboardAvoidingView>
@@ -186,5 +190,6 @@ const styles = StyleSheet.create({
   btnDisabled: { opacity: 0.4 },
   btnText:     { color: '#fff', fontSize: 18, fontWeight: '700' },
   linkBtn:     { marginTop: 24 },
+  toggle:      { position: 'absolute', top: 64, right: 24 },
   linkBtnText: { color: '#6c63ff', fontSize: 16 },
 });

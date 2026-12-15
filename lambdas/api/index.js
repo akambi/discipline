@@ -12,6 +12,7 @@ const { generateSuggestions }                                         = require(
 const { isPremium, premiumView }                                      = require('./premium');
 const { createGoals, ONBOARDING_STEPS, TABLE_CLARIFICATIONS }          = require('./goals');
 const { contexteLocal }                                               = require('./goalContext');
+const i18n                                                            = require('./i18n');
 const tz                                                              = require('./timezone');
 
 const REGION            = process.env.DYNAMODB_REGION       || 'us-east-1';
@@ -34,11 +35,19 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json',
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept-Language',
 };
 
+// 1.6.0 : langue de la requête en cours (en-tête Accept-Language de l'app).
+// Une instance Lambda traite une requête à la fois : la variable est remise
+// à zéro à chaque appel du handler. Sans en-tête (apps 1.5.x) : français.
+let requestLanguage = null;
+
 function respond(statusCode, body) {
-  return { statusCode, headers: CORS_HEADERS, body: JSON.stringify(body) };
+  const out = body && typeof body.error === 'string'
+    ? { ...body, error: i18n.translateError(requestLanguage, body.error) }
+    : body;
+  return { statusCode, headers: CORS_HEADERS, body: JSON.stringify(out) };
 }
 
 function verifyJwt(event) {
@@ -63,6 +72,12 @@ function getLocalDateString(timezone, dayOffset = 0) {
   } catch {
     return new Date(Date.now() + dayOffset * 86400 * 1000).toISOString().slice(0, 10);
   }
+}
+
+// Fuseau et langue de l'utilisateur, pour les prompts (suggestions, entretien).
+async function getUserPromptContext(userId) {
+  const res = await ddb.send(new GetCommand({ TableName: TABLE_USERS, Key: { userId } }));
+  return { timezone: res.Item?.timezone || DEFAULT_TIMEZONE, language: i18n.userLanguage(res.Item) };
 }
 
 async function getUserTimezone(userId) {
@@ -630,6 +645,8 @@ async function handleGetMe(userId) {
     timezone:               user.timezone,
     // 1.5.1 — absent = détecté automatiquement (comptes antérieurs).
     timezoneSource:         user.timezoneSource === 'manual' ? 'manual' : 'auto',
+    // 1.6.0 — absent = français (comptes antérieurs).
+    language:               i18n.userLanguage(user),
     heureNotifMatin:        user.heureNotifMatin        || DEFAULT_HEURE_NOTIF_MATIN,
     heureNotifSoir:         user.heureNotifSoir         || DEFAULT_HEURE_NOTIF_SOIR,
     heureNotifConfirmation: user.heureNotifConfirmation || DEFAULT_HEURE_NOTIF_CONFIRMATION,
@@ -697,8 +714,12 @@ async function handlePatchMe(event, userId) {
   const {
     heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber,
     notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
-    onboardingStep, jourRevue,
+    onboardingStep, jourRevue, language,
   } = body;
+
+  if (language !== undefined && !i18n.LANGUAGES.includes(language)) {
+    return respond(400, { error: `language : ${i18n.LANGUAGES.join(', ')}`, code: 'invalid_language' });
+  }
 
   if (onboardingStep !== undefined && !ONBOARDING_STEPS.includes(onboardingStep)) {
     return respond(400, { error: `onboardingStep : ${ONBOARDING_STEPS.join(', ')}` });
@@ -724,7 +745,7 @@ async function handlePatchMe(event, userId) {
   const fields = {
     heureNotifMatin, heureNotifSoir, heureNotifConfirmation, heureRappelSignal, phoneNumber,
     notifMatinActive, notifMidiActive, notifSoirActive, notifConfirmationActive,
-    onboardingStep, jourRevue,
+    onboardingStep, jourRevue, language,
     ...(onboardingStep === 'termine' ? { onboardingCompletedAt: new Date().toISOString() } : {}),
   };
   const setExpr = [];
@@ -1041,9 +1062,10 @@ async function handleGenerateSuggestions(event, userId) {
     getSuggestionsExistantes(userId, profilId),
   ]);
 
+  const { timezone, language } = await getUserPromptContext(userId);
   let suggestions;
   try {
-    suggestions = await generateSuggestions(profilRes.Item, tachesCompletees, suggestionsExistantes, contexteLocal(await getUserTimezone(userId)));
+    suggestions = await generateSuggestions(profilRes.Item, tachesCompletees, suggestionsExistantes, contexteLocal(timezone, new Date(), language));
   } catch (e) {
     console.error(`Erreur génération suggestions pour ${userId}/${profilId}:`, e);
     return respond(500, { error: 'Erreur lors de la génération des suggestions' });
@@ -1176,7 +1198,9 @@ async function handleGetCercleEvents(userId) {
     ExpressionAttributeValues: { ':c': cercle },
   }));
 
-  const events = (res.Items || [])
+  // 1.6.0 : un utilisateur anglophone ne voit que les événements traduits
+  // (titreEn / contenuEn), jamais le texte français.
+  const events = cercleEventsForLanguage(res.Items || [], i18n.userLanguage(userRes.Item))
     .sort((a, b) => (b.datePublication || '').localeCompare(a.datePublication || ''))
     .slice(0, CERCLE_EVENTS_LIMIT);
 
@@ -1184,6 +1208,13 @@ async function handleGetCercleEvents(userId) {
   const hasUnseen = events.length > 0 && (!dernierCercleVu || events[0].datePublication > dernierCercleVu);
 
   return respond(200, { events, hasUnseen });
+}
+
+function cercleEventsForLanguage(items, language) {
+  if (language !== 'en') return items;
+  return items
+    .filter(e => typeof e.titreEn === 'string' && e.titreEn.trim() && typeof e.contenuEn === 'string' && e.contenuEn.trim())
+    .map(e => ({ ...e, titre: e.titreEn, contenu: e.contenuEn }));
 }
 
 // ─── PATCH /cercle/vu ──────────────────────────────────────────────────────────
@@ -1351,6 +1382,7 @@ const goals = createGoals({
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
+  requestLanguage = i18n.headerLanguage(event.headers);
   if ((event.httpMethod || event.requestContext?.http?.method) === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };
   }

@@ -8,6 +8,7 @@ const jwt                                                        = require('json
 const { v4: uuidv4 }                                             = require('uuid');
 const { canonicalTimezone, FALLBACK_TIMEZONE } = require('./timezone');
 const { createRedeemHandler }                                    = require('./redeem');
+const i18n                                                       = require('./i18n');
 
 const REGION              = process.env.DYNAMODB_REGION    || 'us-east-1';
 const TABLE_USERS         = process.env.TABLE_USERS        || 'discipline_users';
@@ -63,11 +64,17 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json',
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept-Language',
 };
 
+// 1.6.0 : langue de la requête (Accept-Language), français sans en-tête.
+let requestLanguage = null;
+
 function respond(statusCode, body) {
-  return { statusCode, headers: CORS_HEADERS, body: JSON.stringify(body) };
+  const out = body && typeof body.error === 'string'
+    ? { ...body, error: i18n.translateError(requestLanguage, body.error) }
+    : body;
+  return { statusCode, headers: CORS_HEADERS, body: JSON.stringify(out) };
 }
 
 // ─── Magic Link — POST /auth/magic-link ───────────────────────────────────────
@@ -85,35 +92,38 @@ async function handleMagicLink(body) {
 
   const token = crypto.randomBytes(32).toString('hex');
   const ttl   = Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS;
+  // 1.6.0 : langue choisie dans l'app avant la connexion. Gardée sur le jeton
+  // pour la donner au compte s'il est créé à la vérification.
+  const language = i18n.pickLanguage(body.language, requestLanguage);
 
   await ddb.send(new PutCommand({
     TableName: TABLE_TOKENS,
-    Item: { token, email, ttl },
+    Item: { token, email, ttl, language },
   }));
 
   const deepLink  = `${APP_DEEP_LINK_BASE}?token=${token}`;
-  const webLink   = `https://pilotage.akambi.com/verify?token=${token}`;
+  const webLink   = `https://pilotage.akambi.com/verify?token=${token}${language === 'en' ? '&lang=en' : ''}`;
 
   await ses.send(new SendEmailCommand({
     Source: `"RedSignal" <${SES_FROM_EMAIL}>`,
     Destination: { ToAddresses: [email] },
     Message: {
-      Subject: { Data: 'Connexion à RedSignal', Charset: 'UTF-8' },
+      Subject: { Data: i18n.t(language, 'email.magic.subject'), Charset: 'UTF-8' },
       Body: {
         Html: {
           Charset: 'UTF-8',
           Data: `
-            <p>Bonjour,</p>
-            <p>Clique sur ce lien pour te connecter à RedSignal :</p>
-            <p><a href="${deepLink}" style="font-size:18px;font-weight:bold;">Connexion à l'app</a></p>
-            <p>Ou si tu lis cet email dans un navigateur :<br>
+            <p>${i18n.t(language, 'email.magic.hello')}</p>
+            <p>${i18n.t(language, 'email.magic.intro')}</p>
+            <p><a href="${deepLink}" style="font-size:18px;font-weight:bold;">${i18n.t(language, 'email.magic.button')}</a></p>
+            <p>${i18n.t(language, 'email.magic.browser')}<br>
             <a href="${webLink}">${webLink}</a></p>
-            <p>Ce lien expire dans 15 minutes.</p>
+            <p>${i18n.t(language, 'email.magic.expires')}</p>
           `,
         },
         Text: {
           Charset: 'UTF-8',
-          Data: `Connexion à RedSignal\n\nClique sur : ${deepLink}\n\nOu : ${webLink}\n\nExpire dans 15 minutes.`,
+          Data: `${i18n.t(language, 'email.magic.subject')}\n\n${i18n.t(language, 'email.magic.textClick', { link: deepLink })}\n\n${i18n.t(language, 'email.magic.textOr', { link: webLink })}\n\n${i18n.t(language, 'email.magic.textExpires')}`,
         },
       },
     },
@@ -152,7 +162,7 @@ async function handleVerify(body) {
     Item: { ...res.Item, ttl: 0 }, // Expired immediately — DynamoDB TTL will clean up
   }));
 
-  const session = await findOrCreateSession(email, timezone);
+  const session = await findOrCreateSession(email, timezone, i18n.normalizeLanguage(res.Item.language) || i18n.normalizeLanguage(body.language));
   return respond(200, session);
 }
 
@@ -169,13 +179,15 @@ function newUserTimezone(timezone, origin) {
   return FALLBACK_TIMEZONE;
 }
 
-function buildNewUser(email, now = Date.now(), timezone = null, origin = 'auth') {
+function buildNewUser(email, now = Date.now(), timezone = null, origin = 'auth', language = null) {
   return {
     userId:        uuidv4(),
     email,
     prenom:        email.split('@')[0],
     timezone:      newUserTimezone(timezone, origin),
     timezoneSource: 'auto',
+    // 1.6.0 : langue choisie dans l'app (ou la page /club), français par défaut.
+    language:      i18n.normalizeLanguage(language) || i18n.DEFAULT_LANGUAGE,
     expoPushToken: null,
     dateCreation:  new Date(now).toISOString(),
     profilsActifs: [],
@@ -186,7 +198,7 @@ function buildNewUser(email, now = Date.now(), timezone = null, origin = 'auth')
   };
 }
 
-async function findOrCreateSession(email, timezone = null) {
+async function findOrCreateSession(email, timezone = null, language = null) {
   // Find or create user
   const userRes = await ddb.send(new QueryCommand({
     TableName: TABLE_USERS,
@@ -200,7 +212,7 @@ async function findOrCreateSession(email, timezone = null) {
   let isNew = false;
 
   if (!user) {
-    user = buildNewUser(email, Date.now(), timezone);
+    user = buildNewUser(email, Date.now(), timezone, 'auth', language);
     user.firstLoginAt = user.dateCreation;
     await ddb.send(new PutCommand({ TableName: TABLE_USERS, Item: user }));
     isNew = true;
@@ -241,6 +253,9 @@ async function findOrCreateSession(email, timezone = null) {
     email: user.email,
     prenom: user.prenom,
     timezone: user.timezone,
+    // 1.6.0 : null pour un compte antérieur sans langue enregistrée (l'app
+    // garde alors le français, voir docs/SPEC-i18n.md §3).
+    language: i18n.normalizeLanguage(user.language),
     isNew,
   };
 }
@@ -297,7 +312,7 @@ async function handleCode(body) {
   }
 
   await ddb.send(new DeleteCommand({ TableName: TABLE_TOKENS, Key: { token: DEMO_LOCKOUT_KEY } }));
-  const session = await findOrCreateSession(email, body.timezone);
+  const session = await findOrCreateSession(email, body.timezone, i18n.normalizeLanguage(body.language));
   logDemo('success', { email, userId: session.userId, isNew: session.isNew });
   return respond(200, session);
 }
@@ -313,6 +328,7 @@ const handleRedeem = createRedeemHandler({
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 exports.handler = async (event) => {
+  requestLanguage = i18n.headerLanguage(event.headers);
   // Function URL (payload 2.0) : la méthode est dans requestContext.http.
   if ((event.httpMethod || event.requestContext?.http?.method) === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };

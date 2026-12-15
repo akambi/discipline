@@ -34,6 +34,37 @@ export const EXPLAIN_MESSAGE = 'RedSignal a besoin du micro pour que tu puisses 
 export const BLOCKED_TITLE   = 'Micro désactivé';
 export const BLOCKED_MESSAGE = 'Le micro est désactivé pour RedSignal. Active-le dans les réglages pour dicter, ou écris ta tâche ci-dessous.';
 
+/** Langue des textes (1.6.0) ; module pur, sans i18next : français par défaut. */
+export type SpeechLanguage = 'fr' | 'en';
+
+export interface SpeechTexts {
+  explainTitle: string; explainMessage: string;
+  blockedTitle: string; blockedMessage: string;
+  later: string; continue: string; writeInstead: string; openSettings: string;
+  dictation: string;
+}
+
+const TEXTS: Record<SpeechLanguage, SpeechTexts> = {
+  fr: {
+    explainTitle: EXPLAIN_TITLE, explainMessage: EXPLAIN_MESSAGE,
+    blockedTitle: BLOCKED_TITLE, blockedMessage: BLOCKED_MESSAGE,
+    later: 'Plus tard', continue: 'Continuer', writeInstead: 'Écrire plutôt', openSettings: 'Ouvrir les réglages',
+    dictation: 'Dictée',
+  },
+  en: {
+    explainTitle: 'Dictate with the mic',
+    explainMessage: 'RedSignal needs the mic so you can dictate your tasks. Your voice is transcribed to create your tasks.',
+    blockedTitle: 'Mic turned off',
+    blockedMessage: 'The mic is turned off for RedSignal. Turn it on in Settings to dictate, or type your task below.',
+    later: 'Later', continue: 'Continue', writeInstead: 'Type instead', openSettings: 'Open Settings',
+    dictation: 'Dictation',
+  },
+};
+
+export function speechTexts(lang: SpeechLanguage = 'fr'): SpeechTexts {
+  return TEXTS[lang] ?? TEXTS.fr;
+}
+
 /**
  * Point d'entrée unique de la dictée :
  * - accordée : démarre ;
@@ -97,6 +128,17 @@ const EXPECTED = new Set(['aborted', 'no-speech', 'speech-timeout', 'not-allowed
 /** Erreurs qui ne doivent rien afficher (arrêt volontaire). */
 const SILENT = new Set(['aborted']);
 
+const MESSAGES_EN: Record<string, string> = {
+  'no-speech':              "I didn't hear anything. Tap the mic and speak, or type your task below.",
+  'speech-timeout':         "I didn't hear anything. Tap the mic and speak, or type your task below.",
+  'network':                'Dictation needs an internet connection on this phone. Check your connection, or type your task below.',
+  'audio-capture':          'The mic is unavailable (maybe another app is using it). Try again in a moment, or type your task below.',
+  'busy':                   'Dictation is already running. Try again in a moment.',
+  'language-not-supported': "English dictation isn't available on this phone. You can type your task below.",
+  'service-not-allowed':    "Dictation isn't available on this phone. You can type your task below.",
+};
+const DEFAULT_MESSAGE_EN = "Dictation didn't work. Try again, or type your task below.";
+
 const MESSAGES: Record<string, string> = {
   'no-speech':              "Je n'ai rien entendu. Touche le micro et parle, ou écris ta tâche ci-dessous.",
   'speech-timeout':         "Je n'ai rien entendu. Touche le micro et parle, ou écris ta tâche ci-dessous.",
@@ -108,10 +150,11 @@ const MESSAGES: Record<string, string> = {
 };
 const DEFAULT_MESSAGE = 'La dictée n’a pas fonctionné. Réessaie, ou écris ta tâche ci-dessous.';
 
-/** Message français à afficher, ou null si rien ne doit s'afficher. Jamais le message brut. */
-export function speechErrorMessage(code: string | undefined | null): string | null {
+/** Message à afficher (français par défaut), ou null si rien ne doit s'afficher. Jamais le message brut. */
+export function speechErrorMessage(code: string | undefined | null, lang: SpeechLanguage = 'fr'): string | null {
   const c = code || 'unknown';
   if (SILENT.has(c)) return null;
+  if (lang === 'en') return MESSAGES_EN[c] ?? DEFAULT_MESSAGE_EN;
   return MESSAGES[c] ?? DEFAULT_MESSAGE;
 }
 

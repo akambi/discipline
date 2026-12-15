@@ -1,0 +1,8 @@
+{
+  "title": "Time zone",
+  "backToAuto": "Go back to automatic detection",
+  "deviceTz": "Your phone's time zone: {{tz}}",
+  "search": "Search for a city or time zone",
+  "common": "Common time zones",
+  "empty": "No time zone found."
+}

@@ -9,18 +9,17 @@ import { deleteTask, fetchProfils, fetchTasks, markTaskComplete, Profil, profilS
 import { displayNameOf, ProfilBadge, useProfilNames } from '../../lib/profils';
 import { categoryLabel } from '../../lib/labels';
 import DeadlinePicker from '../../components/DeadlinePicker';
+import { useTranslation } from 'react-i18next';
+import { formatDeadline, formatShortDate } from '../../i18n/format';
 
 type Filter = 'all' | 'en_cours' | 'complete';
 
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'all',      label: 'Toutes' },
-  { key: 'en_cours', label: 'En cours' },
-  { key: 'complete', label: 'Complétées' },
-];
+const FILTERS: Filter[] = ['all', 'en_cours', 'complete'];
 
 export default function TasksScreen() {
   console.log('🟣 TasksScreen RENDER');
   const { refreshProfilNames } = useProfilNames();
+  const { t } = useTranslation();
   const [tasks,      setTasks]      = useState<Task[]>([]);
   const [search,     setSearch]     = useState('');
   const [filter,     setFilter]     = useState<Filter>('all');
@@ -46,7 +45,7 @@ export default function TasksScreen() {
       setTasks(prev => reset ? res.tasks : [...prev, ...res.tasks]);
       setCursor(res.cursor);
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -78,7 +77,7 @@ export default function TasksScreen() {
     });
   } catch (e: any) {
     console.log('🔴 ERREUR CATCHÉE:', e.message);
-    Alert.alert('Erreur', e.message);
+    Alert.alert(t('common.error'), e.message);
   }
 }
 
@@ -91,7 +90,7 @@ export default function TasksScreen() {
   async function saveEdit() {
     if (!editing) return;
     const content = draft.content.trim();
-    if (!content) { Alert.alert('Tâche', 'Le texte ne peut pas être vide.'); return; }
+    if (!content) { Alert.alert(t('tasks.task'), t('tasks.emptyContent')); return; }
     setSaving(true);
     try {
       // Échéance envoyée seulement si elle change (une ancienne échéance passée reste telle quelle).
@@ -101,22 +100,22 @@ export default function TasksScreen() {
       setTasks(prev => prev.map(t => (t.taskId === editing.taskId ? { ...t, ...patch } : t)));
       setEditing(null);
     } catch (e: any) {
-      Alert.alert('Erreur', e.message);
+      Alert.alert(t('common.error'), e.message);
     } finally {
       setSaving(false);
     }
   }
 
   function confirmDelete(task: Task) {
-    Alert.alert('Supprimer cette tâche ?', `« ${task.content} » sera supprimée, y compris de tes priorités.`, [
-      { text: 'Annuler', style: 'cancel' },
+    Alert.alert(t('tasks.deleteTitle'), t('tasks.deleteBody', { content: task.content }), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Supprimer', style: 'destructive', onPress: async () => {
+        text: t('common.delete'), style: 'destructive', onPress: async () => {
           try {
             await deleteTask(task.taskId);
             setTasks(prev => prev.filter(t => t.taskId !== task.taskId));
           } catch (e: any) {
-            Alert.alert('Erreur', e.message);
+            Alert.alert(t('common.error'), e.message);
           }
         },
       },
@@ -124,10 +123,10 @@ export default function TasksScreen() {
   }
 
   function taskActions(task: Task) {
-    Alert.alert('Tâche', task.content, [
-      { text: 'Modifier', onPress: () => openEdit(task) },
-      { text: 'Supprimer', style: 'destructive', onPress: () => confirmDelete(task) },
-      { text: 'Annuler', style: 'cancel' },
+    Alert.alert(t('tasks.task'), task.content, [
+      { text: t('common.edit'), onPress: () => openEdit(task) },
+      { text: t('common.delete'), style: 'destructive', onPress: () => confirmDelete(task) },
+      { text: t('common.cancel'), style: 'cancel' },
     ]);
   }
 
@@ -141,7 +140,7 @@ export default function TasksScreen() {
     const done = item.statut === 'complete';
     return (
       <View style={[styles.card, done && styles.cardDone]}>
-        <TouchableOpacity style={styles.cardBody} onLongPress={() => taskActions(item)} onPress={() => taskActions(item)} activeOpacity={0.7} accessibilityHint="Modifier ou supprimer">
+        <TouchableOpacity style={styles.cardBody} onLongPress={() => taskActions(item)} onPress={() => taskActions(item)} activeOpacity={0.7} accessibilityHint={t('tasks.a11yHint')}>
           <Text style={[styles.taskContent, done && styles.taskContentDone]} numberOfLines={3}>
             {item.content}
           </Text>
@@ -149,9 +148,9 @@ export default function TasksScreen() {
             <Text style={styles.metaText}>{categoryLabel(item.category)}</Text>
             <ProfilBadge profilId={item.profilLie} style={styles.metaProfil} />
             <Text style={styles.metaDate}>
-              {new Date(item.createdAt).toLocaleDateString('fr-CA', { month: 'short', day: 'numeric' })}
+              {formatShortDate(item.createdAt)}
             </Text>
-            {item.deadline && <Text style={styles.metaText}>⏰ {item.deadline.slice(0, 10)}</Text>}
+            {item.deadline && <Text style={styles.metaText}>⏰ {formatDeadline(item.deadline.slice(0, 10))}</Text>}
           </View>
         </TouchableOpacity>
         <TouchableOpacity
@@ -166,13 +165,13 @@ export default function TasksScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.header}>Mes tâches</Text>
+      <Text style={styles.header}>{t('tasks.title')}</Text>
 
       <TextInput
         style={styles.searchInput}
         value={search}
         onChangeText={handleSearchChange}
-        placeholder="Rechercher…"
+        placeholder={t('tasks.search')}
         placeholderTextColor="#555"
         clearButtonMode="while-editing"
       />
@@ -180,12 +179,12 @@ export default function TasksScreen() {
       <View style={styles.filterRow}>
         {FILTERS.map(f => (
           <TouchableOpacity
-            key={f.key}
-            style={[styles.filterBtn, filter === f.key && styles.filterBtnActive]}
-            onPress={() => setFilter(f.key)}
+            key={f}
+            style={[styles.filterBtn, filter === f && styles.filterBtnActive]}
+            onPress={() => setFilter(f)}
           >
-            <Text style={[styles.filterText, filter === f.key && styles.filterTextActive]}>
-              {f.label}
+            <Text style={[styles.filterText, filter === f && styles.filterTextActive]}>
+              {t(`tasks.filters.${f}`)}
             </Text>
           </TouchableOpacity>
         ))}
@@ -210,7 +209,7 @@ export default function TasksScreen() {
           ListFooterComponent={loadingMore ? <ActivityIndicator color="#6c63ff" style={{ margin: 16 }} /> : null}
           ListEmptyComponent={
             <View style={styles.empty}>
-              <Text style={styles.emptyText}>Aucune tâche{search ? ` pour "${search}"` : ''}</Text>
+              <Text style={styles.emptyText}>{search ? t('tasks.emptySearch', { search }) : t('tasks.empty')}</Text>
             </View>
           }
           contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
@@ -220,7 +219,7 @@ export default function TasksScreen() {
       <Modal visible={!!editing} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
         <View style={styles.overlay}>
           <View style={styles.modal}>
-            <Text style={styles.modalTitle}>Modifier la tâche</Text>
+            <Text style={styles.modalTitle}>{t('tasks.editTitle')}</Text>
             <TextInput
               style={[styles.searchInput, styles.modalInput]}
               value={draft.content}
@@ -231,22 +230,22 @@ export default function TasksScreen() {
             <View style={{ marginBottom: 12 }}>
               <DeadlinePicker value={draft.deadline} onChange={deadline => setDraft(d => ({ ...d, deadline }))} />
             </View>
-            <Text style={styles.fieldLabel}>Réalisation liée</Text>
+            <Text style={styles.fieldLabel}>{t('tasks.linkedGoal')}</Text>
             <View style={styles.chips}>
               {[null, ...actives.map(p => p.profilId)].map(id => {
                 const p = actives.find(x => x.profilId === id);
                 const selected = draft.profilLie === id;
                 return (
                   <TouchableOpacity key={id ?? 'aucune'} style={[styles.chip, selected && styles.chipOn]} onPress={() => setDraft(d => ({ ...d, profilLie: id }))}>
-                    <Text style={[styles.chipText, selected && styles.chipTextOn]} numberOfLines={1}>{p ? displayNameOf(p) : 'Aucune'}</Text>
+                    <Text style={[styles.chipText, selected && styles.chipTextOn]} numberOfLines={1}>{p ? displayNameOf(p) : t('tasks.none')}</Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
             <View style={styles.modalActions}>
-              <TouchableOpacity onPress={() => setEditing(null)} disabled={saving}><Text style={styles.cancel}>Annuler</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => setEditing(null)} disabled={saving}><Text style={styles.cancel}>{t('common.cancel')}</Text></TouchableOpacity>
               <TouchableOpacity style={styles.confirm} onPress={saveEdit} disabled={saving}>
-                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmText}>Enregistrer</Text>}
+                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmText}>{t('common.save')}</Text>}
               </TouchableOpacity>
             </View>
           </View>

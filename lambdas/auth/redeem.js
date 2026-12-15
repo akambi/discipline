@@ -10,6 +10,7 @@ const { SendEmailCommand } = require('@aws-sdk/client-ses');
 const { isPremium, storeActive } = require('./premium');
 const { accessEndFromNow, formatDayMonth, DEFAULT_TIMEZONE } = require('./localTime');
 const { installLinks, welcomeEmail, alreadyActiveEmail } = require('./welcomeEmail');
+const i18n = require('./i18n');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_RE  = /^[A-Z0-9][A-Z0-9-]{2,31}$/;
@@ -69,9 +70,10 @@ function createRedeemHandler(deps) {
     console.log(JSON.stringify({ type, ts: new Date().toISOString(), ...fields }));
   }
 
-  function fail(reason, extra = {}) {
+  // 1.6.0 : la page /club envoie `language` ; texte français sans ce champ.
+  function failIn(reason, extra = {}, lang = 'fr') {
     log('access_code_rejected', { reason, ...extra });
-    return respond(STATUS[reason], { error: MESSAGES[reason], code: reason });
+    return respond(STATUS[reason], { error: lang === 'en' ? i18n.t('en', `redeem.${reason}`) : MESSAGES[reason], code: reason });
   }
 
   // Compteur à fenêtre fixe dans discipline_magic_tokens (même table que le
@@ -127,18 +129,21 @@ function createRedeemHandler(deps) {
   }
 
   // Détail envoyé par email (jamais affiché sur la page, voir spec §15 Q1).
-  function alreadyDetail(user, now) {
+  function alreadyDetail(user, now, lang = 'fr') {
     const tz = user.timezone || DEFAULT_TIMEZONE;
-    if (storeActive(user, now)) return 'Ton abonnement RedSignal Premium est déjà actif.';
-    if (user.complimentary === true) return 'Ton compte a déjà un accès RedSignal Premium offert, sans date de fin.';
+    if (storeActive(user, now)) return i18n.t(lang, 'already.storeActive');
+    if (user.complimentary === true) return i18n.t(lang, 'already.permanent');
     const until = Date.parse(user.complimentaryUntil || '');
     if (Number.isFinite(until) && until > now) {
-      return `Ton accès RedSignal Premium offert est déjà actif jusqu'au ${formatDayMonth(user.complimentaryUntil, tz, true)}.`;
+      return i18n.t(lang, 'already.until', { date: untilLabelFor(lang, user.complimentaryUntil, tz) });
     }
     const label = user.acquisition?.label;
-    return label
-      ? `Cette adresse a déjà utilisé un code partenaire (${label}). Un seul code partenaire peut être activé par compte.`
-      : 'Cette adresse a déjà utilisé un code partenaire. Un seul code partenaire peut être activé par compte.';
+    return label ? i18n.t(lang, 'already.redeemedLabel', { label }) : i18n.t(lang, 'already.redeemed');
+  }
+
+  // « 11/01/2027 » en français (inchangé), « Jan 11, 2027 » en anglais.
+  function untilLabelFor(lang, iso, tz) {
+    return lang === 'en' ? i18n.formatShortDate('en', iso, tz, true) : formatDayMonth(iso, tz, true);
   }
 
   async function findUser(email) {
@@ -163,6 +168,8 @@ function createRedeemHandler(deps) {
     const ip    = event.requestContext?.http?.sourceIp || event.requestContext?.identity?.sourceIp || 'unknown';
     const code  = normalizeCode(body.code);
     const email = String(body.email || '').toLowerCase().trim();
+    const lang  = i18n.normalizeLanguage(body.language) || i18n.DEFAULT_LANGUAGE;
+    const fail  = (reason, extra = {}) => failIn(reason, extra, lang);
 
     // 1. Limites par IP (avant toute lecture du code : on ne peut pas deviner).
     if (await peek('ipfail', ip, now) >= RL_MAX_UNKNOWN_IP) return fail('too_many_attempts', { scope: 'ipfail' });
@@ -191,11 +198,11 @@ function createRedeemHandler(deps) {
     const existing = await findUser(email);
     if (existing && (existing.acquisition || isPremium(existing, now))) {
       const reason = isPremium(existing, now) ? 'already_active' : 'already_redeemed';
-      await trySendEmail(email, alreadyActiveEmail({ email, detail: alreadyDetail(existing, now) }), { code, reason });
+      await trySendEmail(email, alreadyActiveEmail({ email, detail: alreadyDetail(existing, now, lang), lang }), { code, reason });
       return fail(reason, { code, userId: existing.userId });
     }
 
-    const user  = existing || { ...buildNewUser(email, now, body?.timezone, 'club'), createdVia: 'club' };
+    const user  = existing || { ...buildNewUser(email, now, body?.timezone, 'club', lang), createdVia: 'club' };
     const tz    = user.timezone || DEFAULT_TIMEZONE;
     const until = accessEndFromNow(item.durationDays, tz, now);
     const acquisition = {
@@ -247,7 +254,7 @@ function createRedeemHandler(deps) {
     // 6. Email de bienvenue (un échec n'annule pas l'activation).
     const emailSent = await trySendEmail(
       email,
-      welcomeEmail({ email, label: item.label, untilLabel: formatDayMonth(until, tz, true) }),
+      welcomeEmail({ email, label: item.label, untilLabel: untilLabelFor(lang, until, tz), lang }),
       { code },
     );
 
@@ -260,7 +267,7 @@ function createRedeemHandler(deps) {
     return respond(200, {
       success: true,
       until,
-      untilLabel: formatDayMonth(until, tz),
+      untilLabel: lang === 'en' ? i18n.formatShortDate('en', until, tz) : formatDayMonth(until, tz),
       label: item.label,
       emailSent,
       install: installLinks(),

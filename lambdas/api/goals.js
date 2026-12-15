@@ -12,6 +12,7 @@ const { QueryCommand, GetCommand, UpdateCommand, PutCommand } = require('@aws-sd
 const { v4: uuidv4 } = require('uuid');
 const clarify = require('./clarify');
 const { contexteLocal } = require('./goalContext');
+const { userLanguage } = require('./i18n');
 
 const TABLE_CLARIFICATIONS = process.env.TABLE_CLARIFICATIONS || 'discipline_clarifications';
 
@@ -29,7 +30,10 @@ const DRIFT_ACTIONS  = new Set(['continue', 'modify', 'pause']);
 const ONBOARDING_STEPS = ['promesse', 'entretien', 'priorites', 'capture', 'termine'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const HORS_SUJET_QUESTION = "Je suis là pour t'aider à préciser un objectif personnel. Qu'est-ce que tu veux accomplir ?";
+const HORS_SUJET_QUESTION = {
+  fr: "Je suis là pour t'aider à préciser un objectif personnel. Qu'est-ce que tu veux accomplir ?",
+  en: "I'm here to help you sharpen a personal goal. What do you want to achieve?",
+};
 
 function statusOf(p) {
   if (STATUSES.has(p.status)) return p.status;
@@ -389,16 +393,16 @@ function createGoals({ ddb, respond, tables, getProfils, getUserItem, isPremium,
   }
 
   // Appel IA d'un tour. hors_sujet devient une relance standard ; detresse arrête l'entretien.
-  async function runTurn(session, reponse, timezone) {
+  async function runTurn(session, reponse, timezone, language = 'fr') {
     const result = await clarify.nextTurn({
       mode: session.mode, relancesFaites: session.nbRelances, echanges: session.echanges,
-      reponse, champsConnus: session.champsConnus || null, timezone,
+      reponse, champsConnus: session.champsConnus || null, timezone, language,
     });
     let tour = result.tour;
     const max = session.mode === 'verification' || session.mode === 'obstacle' ? 2 : clarify.MAX_RELANCES;
     if (tour.type === 'hors_sujet') {
       tour = session.nbRelances < max
-        ? { type: 'question', numero: session.nbRelances + 1, question: HORS_SUJET_QUESTION, options: [], cible: 'resultat', clarity: 'vague' }
+        ? { type: 'question', numero: session.nbRelances + 1, question: HORS_SUJET_QUESTION[language] || HORS_SUJET_QUESTION.fr, options: [], cible: 'resultat', clarity: 'vague' }
         : { type: 'hors_sujet' };
     }
     return tour;
@@ -481,7 +485,7 @@ function createGoals({ ddb, respond, tables, getProfils, getUserItem, isPremium,
 
     let tour;
     try {
-      tour = await runTurn(session, rawInput, timezone);
+      tour = await runTurn(session, rawInput, timezone, userLanguage(user));
     } catch (e) {
       return iaError(e, userId, session.clarificationId);
     }
@@ -522,7 +526,7 @@ function createGoals({ ddb, respond, tables, getProfils, getUserItem, isPremium,
     const pending = { ...session, echanges, nbAppelsIA: session.nbAppelsIA + 1 };
     let tour;
     try {
-      tour = await runTurn(pending, reponse, user?.timezone);
+      tour = await runTurn(pending, reponse, user?.timezone, userLanguage(user));
     } catch (e) {
       await ddb.send(new PutCommand({ TableName: TABLE_CLARIFICATIONS, Item: { ...session, nbAppelsIA: pending.nbAppelsIA } }));
       return iaError(e, userId, clarificationId);
@@ -653,7 +657,7 @@ function createGoals({ ddb, respond, tables, getProfils, getUserItem, isPremium,
 
     let actions;
     try {
-      ({ actions } = await clarify.firstActions(publicProfil(profil), { timezone, pays: contexteLocal(timezone).pays || null }));
+      ({ actions } = await clarify.firstActions(publicProfil(profil), { timezone, pays: contexteLocal(timezone).pays || null, language: userLanguage(user) }));
     } catch (e) {
       console.error(JSON.stringify({ type: 'first_priorities_error', userId, error: `${e.name}: ${e.message}` }));
       return respond(502, { error: 'Tes priorités arrivent ce soir.', code: 'ia_indisponible' });
@@ -689,7 +693,7 @@ function createGoals({ ddb, respond, tables, getProfils, getUserItem, isPremium,
     }
     await ddb.send(new PutCommand({
       TableName: TABLE_SIGNAUX,
-      Item: { userId, date: today, signaux, signauxInitiaux: signaux, source: 'onboarding', createdAt: now },
+      Item: { userId, date: today, signaux, signauxInitiaux: signaux, source: 'onboarding', langue: userLanguage(user), createdAt: now },
     }));
     await touchTasksUpdatedAt(userId);
     log('first_priorities_generated', userId, { count: signaux.length });

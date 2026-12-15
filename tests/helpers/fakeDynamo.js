@@ -12,6 +12,7 @@ const KEYS = {
   discipline_signaux_soir: ['userId', 'date'],
   discipline_task_suggestions: ['userId', 'suggestionId'],
   discipline_clarifications: ['userId', 'clarificationId'],
+  discipline_cercle_events: ['cercle', 'eventId'],
 };
 
 const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
